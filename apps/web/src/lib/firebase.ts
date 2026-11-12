@@ -10,6 +10,7 @@ import { connectStorageEmulator, getStorage } from "firebase/storage";
 import { connectFunctionsEmulator, getFunctions, httpsCallable } from "firebase/functions";
 import { initializeAppCheck, ReCaptchaEnterpriseProvider } from "firebase/app-check";
 import { DEFAULT_TENANT_ID } from "@rapifix/shared";
+import { notifyServerWrite } from "./serverWrites";
 
 const config = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -50,8 +51,12 @@ if (import.meta.env.VITE_USE_EMULATORS === "true") {
   connectFunctionsEmulator(functions, "127.0.0.1", 5001);
 }
 
-/** Helper tipado para Cloud Functions callable */
+/** Helper tipado para Cloud Functions callable. Al terminar bien avisa a las cachés de lectura (Finanzas). */
 export function callable<I, O>(name: string) {
   const fn = httpsCallable<I, O>(functions, name);
-  return async (data: I): Promise<O> => (await fn(data)).data;
+  return async (data: I): Promise<O> => {
+    const out = (await fn(data)).data;
+    notifyServerWrite();
+    return out;
+  };
 }

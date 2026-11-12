@@ -1,27 +1,26 @@
 import { doc, getDoc, where, limit } from "firebase/firestore";
 import {
-  catalogCol, computeOrderFinance, couponCol, financeCol, FINANCE_META_DOCS, isOperatingExpense, movementCostMap, normalizeText, orderCol, QUOTE_ITEM_LABELS, resolvePartCost,
+  catalogCol, computeOrderFinance, createPromiseCache, couponCol, financeCol, FINANCE_META_DOCS, isOperatingExpense, movementCostMap, normalizeText, orderCol, QUOTE_ITEM_LABELS, resolvePartCost,
   type CouponRedemption, type Expense, type FinanceBudget, type InventoryMovement, type SupplierPayment, type Payment, type ProductCost, type Purchase, type QuoteItemType, type Sale, type WorkOrder,
 } from "@rapifix/shared";
 import { db, TENANT_ID } from "@/lib/firebase";
+import { onServerWrite } from "@/lib/serverWrites";
 import { toDate } from "@/lib/format";
 import { fetchAll, fetchApprovedQuotes, fetchRange } from "@/features/reports/data";
 
-// ---------------- Caché simple (evita recargar al cambiar de pestaña) ----------------
-const cache = new Map<string, Promise<unknown>>();
+// ---------------- Caché (evita recargar al cambiar de pestaña) ----------------
+// Vence al minuto y se vacía cada vez que esta sesión guarda algo en el servidor (por ejemplo "Editar
+// costos", un pago o un gasto) y al entrar a Finanzas: así nunca se muestran costos o utilidades viejos.
+const cache = createPromiseCache({ ttlMs: 60_000, max: 40 });
+onServerWrite(() => cache.clear());
 
 export function cached<T>(key: string, fn: () => Promise<T>): Promise<T> {
-  let p = cache.get(key) as Promise<T> | undefined;
-  if (!p) {
-    p = fn();
-    cache.set(key, p);
-    p.catch(() => cache.delete(key));
-    if (cache.size > 40) {
-      const first = cache.keys().next().value;
-      if (first !== undefined) cache.delete(first);
-    }
-  }
-  return p;
+  return cache.get(key, fn);
+}
+
+/** Vacía la caché de Finanzas (también la usa la tarjeta de utilidad del Dashboard). */
+export function invalidateFinanceCache() {
+  cache.clear();
 }
 
 const rk = (name: string, start: Date, end: Date, refresh: number) => `${name}|${start.getTime()}|${end.getTime()}|${refresh}`;

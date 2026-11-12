@@ -9,7 +9,7 @@ export { seedDemoData } from "./callable/seed";
 export { onVehicleWritten, onCustomerWritten, onVehiclePhotoWritten } from "./triggers/denormalize";
 export { auditWriter } from "./triggers/audit";
 export {
-  createWorkOrder, changeWorkOrderStatus, updateWorkOrder, saveWorkOrderSection, addOrderEvent, touchSession,
+  createWorkOrder, changeWorkOrderStatus, updateWorkOrder, saveWorkOrderSection, addOrderEvent, touchSession, updateOrderFollowUp,
 } from "./callable/workOrders";
 export { seedDemoOrders } from "./callable/seedOrders";
 export { onWorkOrderWritten, onOrderPhotoWritten, onOrderPhotoUpdated, onOrderEventCreated, onUserWritten } from "./triggers/orders";

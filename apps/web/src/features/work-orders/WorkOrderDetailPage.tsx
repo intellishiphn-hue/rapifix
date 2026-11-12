@@ -26,6 +26,7 @@ import { daysInShop } from "./OrderCard";
 import { ScheduleButton } from "@/features/agenda/AppointmentDialog";
 import { DeleteOrderButton } from "./DeleteOrderButton";
 import { ReceivedNotice } from "./ReceivedNotice";
+import { FollowUpNotice } from "@/features/follow-ups/FollowUpNotice";
 import { OrderTechPay } from "@/features/tech-pay/OrderTechPay";
 
 type Tab = "resumen" | "diagnostico" | "cotizacion" | "servicios" | "repuestos" | "fotos" | "historial" | "comunicacion" | "pagos" | "documentos";
@@ -119,6 +120,7 @@ export function WorkOrderDetailPage() {
           </div>
         </div>
         {order.status === "RECEIVED" && can("orders.create") && <ReceivedNotice order={order} onGoPhotos={() => setTab("fotos")} />}
+        {order.status === "DELIVERED" && can("orders.create") && <FollowUpNotice order={order} />}
         {allowedTransitions(role, order.status).length > 0 && (
           <div className="border-t border-slate-100 bg-slate-50/60 px-5 py-3">
             <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Estado · toque para cambiar</div>

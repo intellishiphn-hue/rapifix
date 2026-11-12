@@ -1,8 +1,8 @@
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Calculator, Info, Lightbulb } from "lucide-react";
+import { Calculator, CheckCircle2, Info, Lightbulb } from "lucide-react";
 import {
-  computeTechPay, formatMoney, internalOnlyChanges, QUOTE_ITEM_LABELS, quoteProfit, techPayBase, techPayEligible, techPayKey,
+  computeTechPay, COST_FINANCE_TEXT, formatMoney, internalOnlyChanges, QUOTE_ITEM_LABELS, quoteProfit, techPayBase, techPayEligible, techPayKey,
   type Quote, type QuoteItemInput, type TechPayShare,
 } from "@rapifix/shared";
 import { TechPayLineEditor } from "@/features/tech-pay/TechPayLineEditor";
@@ -89,8 +89,9 @@ export function EditCostsDialog({ quote, open, onClose, initialCosts, initialTec
         r.changed ? `costo en ${r.changed} ${r.changed === 1 ? "línea" : "líneas"}` : "",
         r.techPayChanged ? `pago a técnicos en ${r.techPayChanged} ${r.techPayChanged === 1 ? "línea" : "líneas"}` : "",
       ].filter(Boolean).join(" y ");
+      // Finanzas y la tarjeta de utilidad vuelven a leer (la caché se vacía sola al terminar el callable)
       toast.success(
-        `Actualizado: ${parts || "sin cambios"}. Finanzas ya usa los valores nuevos.${r.revisionChanged ? " También se aplicó a la modificación abierta." : ""}`,
+        `Actualizado: ${parts || "sin cambios"}. ${COST_FINANCE_TEXT[r.finance ?? "applied"]}${r.revisionChanged ? " También se aplicó a la modificación abierta." : ""}${r.baseChanged ? " También se aplicó a la cotización aprobada vigente." : ""}`,
       );
       onSaved?.();
       onClose();
@@ -142,6 +143,9 @@ export function EditCostsDialog({ quote, open, onClose, initialCosts, initialTec
                   <label className="block">
                     <span className="text-xs text-slate-500">Costo interno (c/u)</span>
                     <MoneyInput value={cost} onChange={(v) => setCosts((c) => ({ ...c, [it.id]: v }))} className="mt-0.5" />
+                    {it.type === "part" && !cost && it.productId && (
+                      <span className="mt-0.5 block text-[11px] leading-tight text-amber-700">Sin costo: Finanzas usa el de inventario</span>
+                    )}
                   </label>
                   <div className="text-right sm:text-left">
                     <div className="text-xs text-slate-500">Margen</div>
@@ -165,15 +169,25 @@ export function EditCostsDialog({ quote, open, onClose, initialCosts, initialTec
           })}
         </ul>
 
+        {!changed.length && (
+          <p className="flex items-start gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-xs text-emerald-800" data-testid="costs-saved-note">
+            <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            <span>
+              Estos son los costos guardados{quote.costsUpdatedAt ? ` (última corrección: ${quote.costsUpdatedByName ?? ""} el ${formatDate(quote.costsUpdatedAt, true)})` : ""}.
+              Cambie un costo{tpe.enabled ? " o un pago a técnico" : ""} para habilitar "Guardar cambios".
+            </span>
+          </p>
+        )}
         <dl className="grid grid-cols-3 gap-3 rounded-xl border border-slate-200 bg-slate-50/60 p-4 text-sm">
           <div><dt className="text-xs text-slate-500">Utilidad antes</dt><dd className={cn("tabular font-semibold", tone(before))}>{formatMoney(before)}</dd><dd className="text-xs text-slate-500">{pct(before, revenue)}</dd></div>
           <div><dt className="text-xs text-slate-500">Utilidad después</dt><dd className={cn("tabular font-bold", tone(after))}>{formatMoney(after)}</dd><dd className="text-xs text-slate-500">{pct(after, revenue)}</dd></div>
           <div><dt className="text-xs text-slate-500">Diferencia</dt><dd className="tabular font-semibold">{after === before ? "Sin cambio" : `${after > before ? "+" : "−"} ${formatMoney(Math.abs(after - before))}`}</dd></div>
         </dl>
         <p className="text-xs text-slate-500">
-          Utilidad sin ISV: venta de las líneas menos cantidad por costo{tpe.enabled ? " y menos el pago a técnicos" : ""}. Queda registrado en el historial interno de la orden.
+          Utilidad sin ISV: venta de las líneas menos cantidad por costo{tpe.enabled ? " y menos el pago a técnicos" : ""}. El costo que ponga aquí manda sobre el
+          costo del inventario (solo si queda en cero Finanzas usa el de inventario). Finanzas cuenta la cotización aprobada de órdenes entregadas. Queda registrado en el historial interno de la orden.
           {tpe.enabled && " Si la orden ya está cobrada, el pago a técnicos pendiente se recalcula solo; si ya se le pagó, queda marcado para revisar."}
-          {quote.costsUpdatedAt && ` Última corrección: ${quote.costsUpdatedByName ?? ""} el ${formatDate(quote.costsUpdatedAt, true)}.`}
+          {changed.length > 0 && quote.costsUpdatedAt && ` Última corrección: ${quote.costsUpdatedByName ?? ""} el ${formatDate(quote.costsUpdatedAt, true)}.`}
         </p>
       </div>
     </Dialog>

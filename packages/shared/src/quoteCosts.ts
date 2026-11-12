@@ -175,3 +175,26 @@ export function costOnlyChanges(base: Comparable[], next: Comparable[]): CostCha
   }
   return changes.length ? changes : null;
 }
+
+/**
+ * Qué pasa en Finanzas después de corregir costos. Finanzas (y las comisiones y el pago a técnicos) usan
+ * SOLO la cotización aprobada de órdenes ENTREGADAS:
+ * - applied: se cambió la aprobada de una orden entregada; Finanzas ya usa los valores nuevos.
+ * - pendingDelivery: la orden aún no se entrega; Finanzas la cuenta cuando se entregue.
+ * - noOrder: cotización directa sin orden; cuenta cuando se convierta en orden y se entregue.
+ * - notApproved: se corrigió una versión que aún no está aprobada (y no había aprobada que corregir).
+ */
+export type CostFinanceEffect = "applied" | "pendingDelivery" | "noOrder" | "notApproved";
+
+export function costFinanceEffect(p: { approvedChanged: boolean; hasOrder: boolean; delivered: boolean }): CostFinanceEffect {
+  if (!p.approvedChanged) return "notApproved";
+  if (!p.hasOrder) return "noOrder";
+  return p.delivered ? "applied" : "pendingDelivery";
+}
+
+export const COST_FINANCE_TEXT: Record<CostFinanceEffect, string> = {
+  applied: "Finanzas ya usa los valores nuevos.",
+  pendingDelivery: "Finanzas los cuenta cuando se entregue la orden.",
+  noOrder: "Finanzas los cuenta cuando la cotización se convierta en orden y se entregue.",
+  notApproved: "Esta versión aún no está aprobada: Finanzas usará estos costos cuando el cliente la apruebe.",
+};

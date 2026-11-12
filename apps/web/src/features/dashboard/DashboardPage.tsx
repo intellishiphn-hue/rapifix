@@ -22,6 +22,7 @@ import { StatusBadge } from "@/features/work-orders/StatusBadge";
 import { hnDate, hnParts, hnTodayStart } from "@/features/reports/period";
 import { ReminderQueueCard } from "@/features/maintenance/ReminderQueueCard";
 import { TomorrowRemindersCard } from "@/features/agenda/TomorrowRemindersCard";
+import { FollowUpsCard } from "@/features/follow-ups/FollowUpsCard";
 import { CollectedChartCard, MaintenanceCard, MyOrdersCard, OverduePayablesCard, TodayAppointmentsCard } from "./widgets";
 import { ProfitCard } from "./ProfitCard";
 
@@ -285,6 +286,7 @@ export function DashboardPage() {
         </div>
       ) },
     { id: "tomorrow", label: "Citas de mañana (recordatorios)", show: staff && can("agenda.manage"), node: <TomorrowRemindersCard /> },
+    { id: "followups", label: "Seguimientos post-servicio de hoy", show: staff && can("orders.create"), node: <FollowUpsCard /> },
     { id: "maintQueue", label: "Toca mantenimiento (avisos por WhatsApp)", show: staff && can("maintenance.manage"), node: <ReminderQueueCard /> },
     { id: "orders", label: "Estado de las órdenes y lo que requiere atención", show: true, node: (
         <>

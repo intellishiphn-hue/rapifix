@@ -380,6 +380,17 @@ describe("órdenes de trabajo (canSeeOrder)", () => {
     await assertFails(db("admin").doc(`${T}/workOrders/wo-asignada/events/e2`).set({ type: "x" }));
   });
 
+  it("el seguimiento post-servicio de la orden solo lo escribe el servidor (updateOrderFollowUp)", async () => {
+    for (const r of ["reception", "manager", "admin"] as const) {
+      await assertFails(db(r).doc(`${T}/workOrders/wo-otra`).update({ "followUp.status": "done", "followUp.open": false }));
+    }
+  });
+
+  it("recepción consulta los seguimientos por fecha de entrega y los abiertos", async () => {
+    await assertSucceeds(db("reception").collection(`${T}/workOrders`).where("deliveredAt", ">=", new Date(0)).get());
+    await assertSucceeds(db("reception").collection(`${T}/workOrders`).where("followUp.open", "==", true).get());
+  });
+
   const orderPhoto = (orderId: string, uid: string, extra: Record<string, unknown> = {}) => ({
     url: "https://x/p.jpg",
     storagePath: `${T}/workOrders/${orderId}/photos/p.jpg`,

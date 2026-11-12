@@ -1,7 +1,7 @@
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import {
-  applyCostChanges, applyTechPayChanges, col, COST_EDITABLE_STATUSES, costChangesText, computeQuote, techPayChangesText, techPayKey, convertQuoteSchema, updateQuoteCostsSchema, diffQuotes, discardRevisionSchema, formatMoney, newVersionSchema, OPEN_QUOTE_STATUSES, orderCol, quoteCol, recordDecisionSchema, saveQuoteSchema, sendQuoteSchema,
+  applyCostChanges, applyTechPayChanges, col, costFinanceEffect, COST_EDITABLE_STATUSES, costChangesText, computeQuote, techPayChangesText, techPayKey, convertQuoteSchema, updateQuoteCostsSchema, diffQuotes, discardRevisionSchema, formatMoney, newVersionSchema, OPEN_QUOTE_STATUSES, orderCol, quoteCol, recordDecisionSchema, saveQuoteSchema, sendQuoteSchema,
   type Role, type WorkOrderStatus,
 } from "@rapifix/shared";
 import { db } from "../lib/admin";
@@ -516,30 +516,60 @@ export const updateQuoteCosts = onCall({ region: REGION }, async (request) => {
     } catch (err) {
       throw new HttpsError("failed-precondition", (err as Error).message);
     }
-    if (!applied.changes.length && !pay.changes.length) return { changed: 0, techPayChanged: 0, revisionChanged: 0, orderId: null as string | null, approved: false };
+    // Finanzas, comisiones y pago a técnicos usan la cotización APROBADA de la orden ya ENTREGADA
+    const orderId = (d.orderId as string | null) ?? null;
+    const orderRef = orderId ? db.doc(`${orderCol.workOrders(tid)}/${orderId}`) : null;
+    const order = orderRef ? await tx.get(orderRef) : null;
+    const delivered = !!order?.exists && order.get("status") === "DELIVERED";
+    if (!applied.changes.length && !pay.changes.length) {
+      return {
+        changed: 0, techPayChanged: 0, revisionChanged: 0, baseChanged: 0, orderId: null as string | null, approved: false,
+        finance: costFinanceEffect({ approvedChanged: d.status === "approved", hasOrder: !!order?.exists, delivered }),
+      };
+    }
 
     // Modificación abierta hecha a partir de esta cotización (lecturas antes de escribir)
     const openId = (d.openRevisionId as string | null | undefined) ?? null;
     const rev = openId ? await tx.get(quotes.doc(openId)) : null;
-    const orderId = (d.orderId as string | null) ?? null;
-    const orderRef = orderId ? db.doc(`${orderCol.workOrders(tid)}/${orderId}`) : null;
-    const order = orderRef ? await tx.get(orderRef) : null;
+    // Al revés: se corrige una modificación abierta (enviada o borrador) de una aprobada. La aprobada sigue
+    // vigente y es la que usa Finanzas: el costo corregido de las MISMAS líneas también se le aplica.
+    const baseId = isOpenQuote(d.status) ? ((d.revisionOf as string | null | undefined) ?? null) : null;
+    const base = baseId ? await tx.get(quotes.doc(baseId)) : null;
 
     const now = FieldValue.serverTimestamp();
     tx.update(ref, { items: pay.items, costsUpdatedAt: now, costsUpdatedBy: caller.uid, costsUpdatedByName: name, updatedAt: now, updatedBy: caller.uid });
 
+    // Copia el cambio a otra versión, solo en las líneas que siguen igual a la editada (mismo id, tipo y
+    // producto o servicio) y cuyo costo o pago actual es el de antes (no pisa lo que esa versión cambió).
+    const mirror = (other: FirebaseFirestore.DocumentSnapshot) => {
+      const ownById = new Map(items.map((it) => [it.id, it]));
+      const sameLine = (it: QuoteItem) => {
+        const o = ownById.get(it.id);
+        return !!o && o.type === it.type && (o.productId ?? null) === (it.productId ?? null) && (o.serviceId ?? null) === (it.serviceId ?? null);
+      };
+      const otherItems = (other.get("items") as QuoteItem[]) ?? [];
+      const okIds = new Set(otherItems.filter(sameLine).map((it) => it.id));
+      const prevCost = Object.fromEntries(applied.changes.filter((c) => okIds.has(c.itemId)).map((c) => [c.itemId, c.before]));
+      const prevPay = Object.fromEntries(pay.changes.filter((c) => okIds.has(c.itemId)).map((c) => [c.itemId, techPayKey(c.before)]));
+      const r1 = applyCostChanges(otherItems, costs.filter((c) => c.itemId in prevCost), { onlyIfCost: prevCost });
+      const r2 = applyTechPayChanges(r1.items, costs.filter((c) => c.itemId in prevPay), { onlyIfTechPay: prevPay });
+      const n = r1.changes.length + r2.changes.length;
+      if (n) tx.update(other.ref, { items: r2.items, costsUpdatedAt: now, costsUpdatedBy: caller.uid, costsUpdatedByName: name, updatedAt: now, updatedBy: caller.uid });
+      return n;
+    };
+
     let revisionChanged = 0;
     let revLabel = "";
     if (rev?.exists && rev.get("revisionOf") === ref.id && isOpenQuote(rev.get("status"))) {
-      const prevCost = Object.fromEntries(applied.changes.map((c) => [c.itemId, c.before]));
-      const prevPay = Object.fromEntries(pay.changes.map((c) => [c.itemId, techPayKey(c.before)]));
-      const r1 = applyCostChanges((rev.get("items") as QuoteItem[]) ?? [], costs.filter((c) => c.itemId in prevCost), { onlyIfCost: prevCost });
-      const r2 = applyTechPayChanges(r1.items, costs.filter((c) => c.itemId in prevPay), { onlyIfTechPay: prevPay });
-      if (r1.changes.length || r2.changes.length) {
-        tx.update(rev.ref, { items: r2.items, costsUpdatedAt: now, costsUpdatedBy: caller.uid, costsUpdatedByName: name, updatedAt: now, updatedBy: caller.uid });
-        revisionChanged = r1.changes.length + r2.changes.length;
-        revLabel = versionLabel(rev.data()!);
-      }
+      revisionChanged = mirror(rev);
+      if (revisionChanged) revLabel = versionLabel(rev.data()!);
+    }
+    let baseChanged = 0;
+    let baseLabel = "";
+    const baseApproved = !!base?.exists && base.get("status") === "approved" && base.get("openRevisionId") === ref.id;
+    if (base && baseApproved) {
+      baseChanged = mirror(base);
+      if (baseChanged) baseLabel = versionLabel(base.data()!);
     }
 
     const label = versionLabel(d);
@@ -548,7 +578,7 @@ export const updateQuoteCosts = onCall({ region: REGION }, async (request) => {
     if (orderRef && order?.exists) {
       tx.set(orderRef.collection("events").doc(), {
         type: "note",
-        text: `${what} actualizados en ${label} por ${name}: ${detail}${revisionChanged ? ` (también en la modificación ${revLabel})` : ""}`,
+        text: `${what} actualizados en ${label} por ${name}: ${detail}${revisionChanged ? ` (también en la modificación ${revLabel})` : ""}${baseChanged ? ` (también en la cotización vigente ${baseLabel})` : ""}`,
         visibleToCustomer: false, channels: [], fromStatus: null, toStatus: null,
         actorId: caller.uid, actorName: name, at: now,
       });
@@ -567,10 +597,15 @@ export const updateQuoteCosts = onCall({ region: REGION }, async (request) => {
         ...(pay.changes.length ? { techPay: Object.fromEntries(pay.changes.map((c) => [c.itemId, c.after])) } : {}),
       },
       changedFields: [...(applied.changes.length ? ["items.unitCost"] : []), ...(pay.changes.length ? ["items.techPay"] : [])],
-      reason: `${what}: ${detail}`,
+      reason: `${what}: ${detail}${baseChanged ? ` (también en ${baseLabel})` : ""}`,
       at: now,
     });
-    return { changed: applied.changes.length, techPayChanged: pay.changes.length, revisionChanged, orderId: order?.exists ? orderId : null, approved: d.status === "approved" };
+    const approvedChanged = d.status === "approved" || baseChanged > 0;
+    return {
+      changed: applied.changes.length, techPayChanged: pay.changes.length, revisionChanged, baseChanged,
+      orderId: order?.exists ? orderId : null, approved: approvedChanged,
+      finance: costFinanceEffect({ approvedChanged, hasOrder: !!order?.exists, delivered }),
+    };
   });
 
   // Pago a técnicos y comisión por referido: usan la cotización aprobada vigente, así que se recalculan
@@ -585,5 +620,5 @@ export const updateQuoteCosts = onCall({ region: REGION }, async (request) => {
       }).catch((err) => console.error("[comisiones] no se pudo recalcular tras corregir costos", tid, orderId, err)),
     ]);
   }
-  return { changed: res.changed, techPayChanged: res.techPayChanged, revisionChanged: res.revisionChanged };
+  return { changed: res.changed, techPayChanged: res.techPayChanged, revisionChanged: res.revisionChanged, baseChanged: res.baseChanged, finance: res.finance };
 });

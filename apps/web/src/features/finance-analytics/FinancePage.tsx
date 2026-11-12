@@ -10,6 +10,7 @@ import { Tabs } from "@/components/ui/Tabs";
 import { computePeriod, hnTodayStart, PERIOD_OPTIONS, type PeriodKey } from "@/features/reports/period";
 import { ReportPrintStyles } from "@/features/reports/ui";
 import { previousPeriod } from "./period";
+import { invalidateFinanceCache } from "./data";
 import type { FinTabProps } from "./tabs/common";
 import { SummaryTab } from "./tabs/SummaryTab";
 import { PaymentsTab } from "./tabs/PaymentsTab";
@@ -56,7 +57,11 @@ export function FinancePage() {
   const today = hnDayKey(hnTodayStart());
   const [periodKey, setPeriodKey] = useState<PeriodKey>("month");
   const [custom, setCustom] = useState({ from: today.slice(0, 8) + "01", to: today });
-  const [refresh, setRefresh] = useState(0);
+  // Al entrar a Finanzas siempre se lee de nuevo (la caché solo sirve para cambiar de pestaña)
+  const [refresh, setRefresh] = useState(() => {
+    invalidateFinanceCache();
+    return 0;
+  });
   const period = useMemo(() => computePeriod(periodKey, custom), [periodKey, custom]);
   const prev = useMemo(() => previousPeriod(periodKey, period), [periodKey, period]);
   const fileRange = `${hnDayKey(period.start)} a ${hnDayKey(period.end.getTime() - 1)}`;
@@ -70,7 +75,7 @@ export function FinancePage() {
         <PageHeader
           title="Finanzas"
           description="Cuánto ganamos, márgenes, lo más rentable y cómo le pagan al taller. Montos sin ISV salvo donde se indica, en hora de Honduras."
-          actions={<Button variant="secondary" icon={<RefreshCw className="h-4 w-4" />} onClick={() => setRefresh((n) => n + 1)}>Actualizar</Button>}
+          actions={<Button variant="secondary" icon={<RefreshCw className="h-4 w-4" />} onClick={() => { invalidateFinanceCache(); setRefresh((n) => n + 1); }}>Actualizar</Button>}
         />
       </div>
       <div className="mb-3 hidden print:block">

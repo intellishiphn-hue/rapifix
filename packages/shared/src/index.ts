@@ -20,6 +20,8 @@ export * from "./odometer";
 export * from "./waAuto";
 export * from "./orderHistory";
 export * from "./orderFinance";
+export * from "./promiseCache";
+export * from "./followUp";
 export * from "./companies";
 export * from "./coupons";
 export * from "./publicCarwash";

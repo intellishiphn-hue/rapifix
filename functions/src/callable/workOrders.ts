@@ -1,9 +1,9 @@
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import {
-  addOrderEventSchema, canTransition, changeStatusSchema, col, createWorkOrderSchema,
-  isOpenStatus, normalizeUnit, orderCol, saveSectionSchema, STATUS_META, updateWorkOrderSchema,
-  type OdometerUnit, type OrderEventType, type Role, type WorkOrderStatus,
+  addOrderEventSchema, applyFollowUpAction, canTransition, changeStatusSchema, col, createWorkOrderSchema, followUpActionSchema, followUpEventText,
+  isOpenStatus, newFollowUp, normalizeUnit, orderCol, orderFollowUp, saveSectionSchema, STATUS_META, updateWorkOrderSchema,
+  type OdometerUnit, type OrderEventType, type OrderFollowUp, type Role, type WorkOrderStatus,
 } from "@rapifix/shared";
 import { db } from "../lib/admin";
 import { REGION } from "../lib/params";
@@ -82,6 +82,10 @@ export const changeWorkOrderStatus = onCall({ region: REGION }, async (request) 
     };
     if (to === "DELIVERED") {
       update.deliveredAt = FieldValue.serverTimestamp();
+      // Seguimiento post-servicio para el día hábil siguiente. Si ya tenía uno resuelto (orden reabierta y
+      // entregada de nuevo) se respeta; si seguía abierto se reprograma.
+      const prev = order.followUp as OrderFollowUp | undefined;
+      if (!prev || prev.open) update.followUp = { ...newFollowUp(Date.now()), createdAt: FieldValue.serverTimestamp() };
       if (input.mileageOut != null) {
         update.mileageOut = input.mileageOut;
         // La salida se registra en la unidad indicada (o la de la orden; órdenes viejas: km)
@@ -235,4 +239,34 @@ export const touchSession = onCall({ region: REGION }, async (request) => {
   const ref = db.doc(`users/${request.auth.uid}`);
   if ((await ref.get()).exists) await ref.update({ lastLoginAt: FieldValue.serverTimestamp() });
   return { ok: true };
+});
+
+/**
+ * Seguimiento post-servicio de una orden entregada: marcar enviado, registrar lo que respondió el cliente
+ * (todo bien / reportó un problema) o descartarlo. Deja un evento INTERNO en el historial de la orden.
+ */
+export const updateOrderFollowUp = onCall({ region: REGION }, async (request) => {
+  const caller = requireRole(request, DESK);
+  const input = parseInput(followUpActionSchema, request.data);
+  const name = await actorName(caller.uid, caller.email);
+  const ref = orderRef(caller.tid, input.orderId);
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new HttpsError("not-found", "La orden no existe.");
+    const order = snap.data()!;
+    const current = orderFollowUp({ status: order.status, deliveredAt: order.deliveredAt ?? null, followUp: order.followUp ?? null });
+    if (!current) throw new HttpsError("failed-precondition", "Esta orden no tiene seguimiento post-servicio (solo las entregadas).");
+    const { virtual, ...stored } = current;
+    const patch = applyFollowUpAction(stored, input, { uid: caller.uid, name });
+    const now = FieldValue.serverTimestamp();
+    const next = {
+      ...stored,
+      ...patch,
+      ...(virtual ? { createdAt: now } : {}),
+      ...(input.action === "sent" ? { sentAt: now } : { resolvedAt: now }),
+    };
+    tx.update(ref, { followUp: next });
+    tx.set(ref.collection("events").doc(), eventData(caller, name, "note", followUpEventText(input, name)));
+    return { status: next.status, open: next.open };
+  });
 });

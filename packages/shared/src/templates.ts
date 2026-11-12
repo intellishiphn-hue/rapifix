@@ -54,6 +54,11 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
   { key: "carwashReady", name: "Carwash: vehículo listo (por pagar)", body: `¡Hola {{cliente}}!\n\nSu vehículo placa *{{placa}}* ya está listo en nuestro carwash.\n*Total: {{total}}*\n\nPuede pagar aquí con tarjeta o subir su comprobante de transferencia: {{link}}\n\n{{sellos}}\n\n${FIRMA}` },
   { key: "carwashReadyPaid", name: "Carwash: vehículo listo (ya pagado)", body: `¡Hola {{cliente}}!\n\nSu vehículo placa *{{placa}}* ya está listo en nuestro carwash. Puede pasar a retirarlo cuando guste.\n\n{{sellos}}\n\nVea el detalle de su lavado y sus sellos aquí: {{link}}\n\n${FIRMA}` },
   { key: "carwashMembershipExpiring", name: "Carwash: membresía por vencer", body: `¡Hola {{cliente}}!\n\nLe recordamos que su membresía *{{plan}}* del carwash (placa {{placa}}) vence el *{{fecha}}*.\n\nRenueve para seguir disfrutando sus lavados. Solo responda este mensaje.\n\n${FIRMA}` },
+  {
+    key: "seguimiento",
+    name: "Seguimiento post-servicio",
+    body: "Buen día, {{cliente}}. Le saludamos de *{{taller}}*.\n\nQueremos saber cómo se ha sentido su *{{vehiculo}}* (placa {{placa}}) después del servicio que le realizamos. ¿Todo está funcionando bien?\n\nSi nota cualquier detalle, con gusto le atendemos. Estamos a la orden para lo que necesite.",
+  },
   { key: "pago_pendiente", name: "Pago pendiente", body: `¡Hola {{cliente}}! 🧾\n\nLe recordamos que la orden *{{orden}}* de su *{{vehiculo}}* tiene un saldo pendiente de *{{total}}*.\n\n${FIRMA}` },
 ];
 
@@ -102,7 +107,7 @@ export const TEMPLATE_VARIABLE_LABELS: Record<(typeof TEMPLATE_VARIABLES)[number
   link: "Link del cliente",
   historial: "Link del historial del cliente (solo si está activo)",
   taller: "Nombre del taller",
-  servicio: "Servicio (mantenimiento)",
+  servicio: "Servicio (mantenimiento, o el principal de la orden en el seguimiento)",
   ultimo: "Último servicio (mantenimiento)",
   fecha: "Fecha (cita o vencimiento)",
   sellos: "Sellos de lealtad (carwash)",

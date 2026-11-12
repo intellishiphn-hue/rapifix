@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { BaseDoc, TimestampLike } from "./types";
 import { WORK_ORDER_STATUSES, type WorkOrderStatus } from "./workOrderStatus";
 import { odometerUnitSchema, type OdometerUnit } from "./odometer";
+import type { OrderFollowUp } from "./followUp";
 
 export const WORK_TYPES = ["repair", "maintenance", "warranty", "diagnosis", "other"] as const;
 export type WorkType = (typeof WORK_TYPES)[number];
@@ -130,6 +131,8 @@ export interface WorkOrder extends BaseDoc {
   /** Empresa (flota) del vehículo al crear la orden (las abiertas se actualizan si cambia) */
   companyId?: string | null;
   companyName?: string;
+  /** Seguimiento post-servicio (se crea al entregar; ver followUp.ts) */
+  followUp?: OrderFollowUp | null;
   searchKeywords: string[];
 }
 

@@ -30,7 +30,8 @@ export function WhatsAppComposer({
   /** Destinatario directo (cuando no hay orden, ej. cotización directa) */
   to?: { phone: string; name: string };
   initial: string;
-  onSent?: () => void;
+  /** `mode`: "auto" si quedó en la cola del WhatsApp automático; "manual" si se abrió WhatsApp */
+  onSent?: (mode: "auto" | "manual") => void;
   compact?: boolean;
   /** De dónde sale el mensaje (para el historial): orden, cotización, mantenimiento, cobro, cita... */
   context?: string;
@@ -80,7 +81,7 @@ export function WhatsAppComposer({
         at: serverTimestamp(),
       }).catch(() => undefined);
     }
-    onSent?.();
+    onSent?.("manual");
   };
 
   const sendAuto = async (hold: boolean) => {
@@ -90,7 +91,7 @@ export function WhatsAppComposer({
       setQueuedId(id);
       if (hold) toast.success(`Mensaje para ${name} en cola. Sale cuando encienda la computadora del taller (vence en 12 horas).`);
       else trackOutbox(id, name);
-      onSent?.();
+      onSent?.("auto");
     } catch (err) {
       toast.error(errorMessage(err));
     } finally {

@@ -40,7 +40,7 @@ export const HISTORY_LIMITS = {
   minVisitsPerVehicle: 5,
 } as const;
 
-/** El link de cada orden (/orden/:token) deja de funcionar 30 días después de la entrega. */
+/** El link de cada orden (/orden/:token) ya no vence (antes eran 30 días tras la entrega). Se conserva por compatibilidad. */
 export const PORTAL_LINK_DAYS = 30;
 /** El link de cada lavado (/lavado/:token) deja de funcionar 90 días después de entregado. */
 export const WASH_LINK_DAYS = 90;
@@ -487,7 +487,7 @@ function buildVisit(o: RawHistoryOrder, quotes: RawHistoryQuote[], payments: Raw
       .slice(0, HISTORY_LIMITS.paymentsPerVisit)
       .map((p) => ({ code: str(p.code, 30), amount: num(p.amount), method: HISTORY_METHOD_LABELS[String(p.method)] ?? "Pago", at: ms(p.at) })),
     link: token ? `/orden/${token}` : null,
-    linkUntil: token && outAt ? outAt + PORTAL_LINK_DAYS * DAY : null,
+    linkUntil: null, // el link de la orden no vence
   };
 }
 

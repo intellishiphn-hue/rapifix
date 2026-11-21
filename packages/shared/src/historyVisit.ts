@@ -3,7 +3,7 @@ import { QUOTE_ITEM_LABELS, type QuoteItemType } from "./quote";
 import { WORK_TYPE_LABELS, type WorkType } from "./workOrder";
 import { STATUS_META, type WorkOrderStatus } from "./workOrderStatus";
 import {
-  approvedQuoteFor, HISTORY_METHOD_LABELS, isHistoryVisitId, orderProgress, PORTAL_LINK_DAYS, PUBLIC_HISTORY, visitState,
+  approvedQuoteFor, HISTORY_METHOD_LABELS, isHistoryVisitId, orderProgress, PUBLIC_HISTORY, visitState,
   type RawHistoryOrder, type RawHistoryPayment, type RawHistoryQuote, type VisitState,
 } from "./history";
 
@@ -171,7 +171,6 @@ export interface PublicVisitDetail {
 const num = (v: unknown, d = 0) => (typeof v === "number" && Number.isFinite(v) ? v : d);
 const ms = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : null);
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
-const DAY = 86_400_000;
 const PHOTO_URL = /^https:\/\/[^\s"'<>]{8,1500}$/;
 const OBD = /^[A-Z0-9-]{3,12}$/;
 
@@ -277,7 +276,7 @@ export function buildVisitDetail(raw: RawVisitDetail): PublicVisitDetail {
     paid,
     balance,
     link: token ? `/orden/${token}` : null,
-    linkUntil: token && outAt ? outAt + PORTAL_LINK_DAYS * DAY : null,
+    linkUntil: null, // el link de la orden no vence
   };
 }
 

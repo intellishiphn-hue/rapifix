@@ -3,6 +3,7 @@ import { connectAuthEmulator, getAuth } from "firebase/auth";
 import {
   connectFirestoreEmulator,
   initializeFirestore,
+  memoryLocalCache,
   persistentLocalCache,
   persistentMultipleTabManager,
 } from "firebase/firestore";
@@ -39,6 +40,14 @@ export const auth = getAuth(app);
 export const db = initializeFirestore(app, {
   localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
 });
+// Links públicos de clientes (orden, lavado): instancia aparte SIN caché en el teléfono.
+// El navegador de WhatsApp en iPhone pierde la base local (IndexedDB) al salir y volver,
+// y eso hacía que el link se mostrara como "no disponible" aunque siguiera activo.
+const publicApp = initializeApp(config, "public");
+export const publicDb = initializeFirestore(publicApp, {
+  localCache: memoryLocalCache(),
+  experimentalAutoDetectLongPolling: true,
+});
 export const storage = getStorage(app);
 export const functions = getFunctions(app, "us-central1");
 
@@ -47,6 +56,7 @@ export const TENANT_ID = import.meta.env.VITE_TENANT_ID || DEFAULT_TENANT_ID;
 if (import.meta.env.VITE_USE_EMULATORS === "true") {
   connectAuthEmulator(auth, "http://127.0.0.1:9099", { disableWarnings: true });
   connectFirestoreEmulator(db, "127.0.0.1", 8080);
+  connectFirestoreEmulator(publicDb, "127.0.0.1", 8080);
   connectStorageEmulator(storage, "127.0.0.1", 9199);
   connectFunctionsEmulator(functions, "127.0.0.1", 5001);
 }

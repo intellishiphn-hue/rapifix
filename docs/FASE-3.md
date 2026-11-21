@@ -13,7 +13,7 @@
 | Aprobación | Botones APROBAR, RECHAZAR y TENGO UNA PREGUNTA. Guarda nombre, fecha y hora del servidor, ID de aprobación, IP y navegador. Al aprobar, la orden pasa sola a "Aprobado"; al rechazar, vuelve a "Esperando cotización" |
 | "Vista por el cliente" | Se marca automáticamente la primera vez que el cliente abre el link |
 | Links | `/aprobar/{token}` y `/seguimiento/{token}` redirigen al mismo portal |
-| Seguridad del portal | Token de 10 caracteres imposible de adivinar. El portal solo lee una copia sanitizada (sin teléfono, identidad, dirección, costos ni notas internas). No se pueden listar portales. Se cierra 30 días después de entregado |
+| Seguridad del portal | Token de 10 caracteres imposible de adivinar. El portal solo lee una copia sanitizada (sin teléfono, identidad, dirección, costos ni notas internas). No se pueden listar portales. No vence (solo se apaga si el taller lo desactiva) |
 | WhatsApp | Todas las plantillas ahora incluyen el link del portal |
 | Documentos | Orden de trabajo y cotización imprimibles con branding (guardar como PDF desde el navegador), con línea de firma del cliente |
 | Servicios / Repuestos | Muestran las líneas aprobadas de la cotización |

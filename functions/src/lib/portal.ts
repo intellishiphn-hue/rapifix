@@ -1,4 +1,4 @@
-import { FieldValue, Timestamp } from "firebase-admin/firestore";
+import { FieldValue } from "firebase-admin/firestore";
 import {
   catalogCol, col, diffQuotes, historyLinkState, historyPath, lineBeforeCoupon, orderCol, PORTAL_STEPS, publicDiff, quoteCol, RECEPTION_CHECKLIST, STATUS_META,
   type HistoryLink, type PublicPortal, type Quote, type WorkOrderStatus,
@@ -93,8 +93,8 @@ async function buildPortalDoc(tid: string, orderId: string): Promise<string | nu
 
   const q = asQuote(quoteSnap);
   const rev = q?.status === "approved" && q.openRevisionId ? asQuote(await tx.get(db.doc(`${quoteCol.quotes(tid)}/${q.openRevisionId}`))) : null;
-  const deliveredAt = o.deliveredAt as Timestamp | null;
-  const expired = !!deliveredAt && Date.now() - deliveredAt.toMillis() > 30 * 86400000;
+  // El link de la orden no vence: solo se apaga si el taller lo desactiva (portalEnabled: false)
+  const expired = false;
 
   const portal: Omit<PublicPortal, "updatedAt"> & { updatedAt: FirebaseFirestore.FieldValue } = {
     kind: "order",

@@ -6,7 +6,7 @@ import { formatMoney, formatOdometer, normalizePhone, odometerNoun, QUOTE_ITEM_L
 
 /** Número de RAPIFIX (9285-4852) si en Configuración no se ha puesto otro */
 const RAPIFIX_PHONE = "92854852";
-import { callable, db } from "@/lib/firebase";
+import { callable, publicDb } from "@/lib/firebase";
 import { errorMessage } from "@/lib/errors";
 import { formatDate, formatPlate } from "@/lib/format";
 import { cn } from "@/lib/cn";
@@ -161,34 +161,83 @@ export const card = "rounded-2xl border border-slate-200/80 bg-white p-5 shadow-
 export function PortalPage() {
   const { token = "" } = useParams();
   const [portal, setPortal] = useState<PublicPortal | null>(null);
-  const [state, setState] = useState<"loading" | "ready" | "missing">("loading");
+  const [state, setState] = useState<"loading" | "ready" | "missing" | "offline">("loading");
+  const [attempt, setAttempt] = useState(0);
+  const hasData = useRef(false);
+
+  // Al volver a la página (el cliente salió de WhatsApp y regresó) se reconecta
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === "visible") setAttempt((n) => n + 1);
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("pageshow", onVisible);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("pageshow", onVisible);
+    };
+  }, []);
 
   useEffect(() => {
     if (!/^[2-9A-HJ-NP-Z]{10}$/.test(token)) {
       setState("missing");
       return;
     }
-    return onSnapshot(
-      doc(db, "publicPortal", token),
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    // Sin respuesta del servidor en 15 s: problema de conexión, no "link inválido"
+    const timer = setTimeout(() => setState((s) => (s === "loading" ? "offline" : s)), 15000);
+    const unsub = onSnapshot(
+      doc(publicDb, "publicPortal", token),
+      { includeMetadataChanges: true },
       (snap) => {
         if (!snap.exists() || snap.data().active === false) {
+          // Solo el servidor puede decir que el link no existe; la caché no
+          if (snap.metadata.fromCache) return;
+          clearTimeout(timer);
           setState("missing");
           return;
         }
+        clearTimeout(timer);
+        hasData.current = true;
         setPortal(snap.data() as PublicPortal);
         setState("ready");
       },
-      () => setState("missing"),
+      (err) => {
+        clearTimeout(timer);
+        // Un error de conexión nunca debe verse como "link vencido": se reintenta solo
+        if (err.code === "permission-denied" || err.code === "not-found") {
+          setState("missing");
+          return;
+        }
+        if (!hasData.current) setState("offline");
+        retry = setTimeout(() => setAttempt((n) => n + 1), 3000);
+      },
     );
-  }, [token]);
+    return () => {
+      clearTimeout(timer);
+      if (retry) clearTimeout(retry);
+      unsub();
+    };
+  }, [token, attempt]);
 
-  if (state === "loading") return <Shell><div className="flex justify-center py-24"><Loader2 className="h-7 w-7 animate-spin text-brand-600" /></div></Shell>;
+  if (state === "loading" && !portal) return <Shell><div className="flex justify-center py-24"><Loader2 className="h-7 w-7 animate-spin text-brand-600" /></div></Shell>;
+  if (state === "offline" && !portal) {
+    return (
+      <Shell>
+        <div className={cn(card, "py-12 text-center")}>
+          <h1 className="text-lg font-bold">No pudimos cargar el estado de su vehículo</h1>
+          <p className="mt-2 text-sm text-slate-500">Revise su conexión a internet. Lo intentamos de nuevo automáticamente.</p>
+          <button onClick={() => setAttempt((n) => n + 1)} className="mt-5 h-11 rounded-xl bg-brand-600 px-6 text-sm font-bold text-white hover:bg-brand-700">Intentar de nuevo</button>
+        </div>
+      </Shell>
+    );
+  }
   if (state === "missing" || !portal) {
     return (
       <Shell>
         <div className={cn(card, "py-12 text-center")}>
           <h1 className="text-lg font-bold">Este link no está disponible</h1>
-          <p className="mt-2 text-sm text-slate-500">Puede que haya expirado o que el enlace esté incompleto. Contacte al taller para recibir uno nuevo.</p>
+          <p className="mt-2 text-sm text-slate-500">Revise que el enlace esté completo o contacte al taller para recibir uno nuevo.</p>
         </div>
       </Shell>
     );

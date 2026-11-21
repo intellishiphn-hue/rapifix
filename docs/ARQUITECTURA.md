@@ -664,7 +664,7 @@ https://rapifix.com/orden/8HD72KQ4MN/cotizacion   → abre directo en la cotizac
 - Token de **10 caracteres** con alfabeto sin caracteres confusos (sin 0/O, 1/I/L): unos 800 billones de combinaciones. La especificación muestra 6 caracteres de ejemplo, pero con 10 sigue siendo corto y es imposible de adivinar.
 - Las reglas permiten `get` del documento exacto y prohíben `list`: nadie puede recorrer portales.
 - El portal no muestra teléfono completo, identidad, dirección, costos internos ni notas internas. Solo nombre de pila, vehículo, avances marcados como visibles, fotos marcadas para el cliente y la cotización.
-- El portal se cierra 30 días después de la entrega (muestra "Orden finalizada, contáctenos").
+- El portal de la orden no vence; solo se apaga si el taller lo desactiva.
 - Las páginas llevan `noindex` para que Google no las indexe.
 - Si un link se comparte por error, desde la orden se puede **regenerar el token** (el viejo deja de funcionar).
 

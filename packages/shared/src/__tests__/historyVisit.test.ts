@@ -119,13 +119,13 @@ describe("detalle de visita (publicHistory/{token}/visits/{orderId})", () => {
     expect(d.timeline.map((e) => e.text)).toEqual(["Vehículo recibido. Motivo: Ruido al frenar", "Iniciamos la reparación"]);
   });
 
-  it("encabezado: fechas, kilometraje con unidad, vehículo, link del portal y su vencimiento", () => {
+  it("encabezado: fechas, kilometraje con unidad, vehículo, link del portal que no vence", () => {
     const d = buildVisitDetail(detailRaw());
     expect(d).toMatchObject({
       id: "ord1", code: "OT-1050", state: "delivered", statusLabel: "Entregado", progress: 100, typeLabel: "Reparación", warranty: false,
       inAt: NOW - 5 * DAY, outAt: NOW - 3 * DAY, mileageIn: 45200, mileageOut: 45215, unit: "km",
       vehicle: { plate: "HAB1234", make: "Toyota", model: "Hilux", year: 2019, color: "Blanco" }, ownerName: "Ana Martínez",
-      link: "/orden/PORTALTOK1", linkUntil: NOW - 3 * DAY + 30 * DAY,
+      link: "/orden/PORTALTOK1", linkUntil: null,
     });
     const w = detailRaw();
     w.order.type = "warranty";

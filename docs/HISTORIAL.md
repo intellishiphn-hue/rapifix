@@ -152,7 +152,7 @@ hasta 150 vehículos. Si aun así el documento pasa de 900 KB, se quitan primero
   (el trigger del vehículo rehace también el historial del dueño anterior). Las órdenes de un dueño anterior
   del mismo carro no se muestran. Los vehículos asignados a una empresa se ven en el historial de la empresa, no en el del chofer.
 - El detalle y el recibo de cada visita no vencen (viven en el historial). Los botones que llevan al portal `/orden/:token`
-  (ver cómo va, aprobar, pagar) solo salen mientras ese link funcione: el portal de la orden vence 30 días después de la entrega
+  (ver cómo va, aprobar, pagar) solo salen mientras ese link funcione: el portal de la orden ya no vence
   y el del lavado 90 días.
 - La página agrega `<meta name="robots" content="noindex, nofollow">`, Hosting manda `X-Robots-Tag: noindex` en
   `/historial/**` y `robots.txt` tiene `Disallow: /historial/`. La petición REST va con `no-referrer`.

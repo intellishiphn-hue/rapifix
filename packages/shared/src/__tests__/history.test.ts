@@ -107,8 +107,8 @@ describe("buildHistoryView: contenido", () => {
     expect(done.balance).toBe(0);
     expect(done.payments).toEqual([{ code: "REC-0001", amount: 250000, method: "Tarjeta", at: NOW - 38 * DAY }]);
     expect(done.link).toBe("/orden/TOK1");
-    expect(done.linkUntil).toBe(NOW - 38 * DAY + 30 * DAY);
-    expect(historyLinkAlive(done, NOW)).toBe(false); // entregada hace 38 días: el portal ya venció
+    expect(done.linkUntil).toBeNull();
+    expect(historyLinkAlive(done, NOW)).toBe(true); // entregada hace 38 días: el link de la orden no vence
     expect(historyLinkAlive(hilux.visits[0]!, NOW)).toBe(true);
   });
 

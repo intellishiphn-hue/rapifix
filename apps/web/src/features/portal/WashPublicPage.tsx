@@ -6,7 +6,7 @@ import {
   formatMoney, isPlaceholderPlate, loyaltyProgressText, normalizePhone, PUBLIC_WASHES, VEHICLE_SIZE_LABELS, WASH_COVERAGE_LABELS, WASH_STATUS_LABELS, whatsappLink,
   type PublicWash,
 } from "@rapifix/shared";
-import { callable, db } from "@/lib/firebase";
+import { callable, publicDb } from "@/lib/firebase";
 import { errorMessage } from "@/lib/errors";
 import { formatDate, formatPlate } from "@/lib/format";
 import { cn } from "@/lib/cn";
@@ -38,7 +38,7 @@ export function WashPublicPage() {
     // Sin respuesta del servidor en 15 s: problema de conexión (no "link inválido")
     const timer = setTimeout(() => setState((s) => (s === "loading" ? "offline" : s)), 15000);
     const unsub = onSnapshot(
-      doc(db, PUBLIC_WASHES, token),
+      doc(publicDb, PUBLIC_WASHES, token),
       { includeMetadataChanges: true },
       (snap) => {
         if (!snap.exists() || snap.data().active === false) {
@@ -52,9 +52,10 @@ export function WashPublicPage() {
         setWash(snap.data() as PublicWash);
         setState("ready");
       },
-      () => {
+      (err) => {
         clearTimeout(timer);
-        setState("missing");
+        // Un error de conexión no es un link vencido
+        setState(err.code === "permission-denied" || err.code === "not-found" ? "missing" : "offline");
       },
     );
     return () => {

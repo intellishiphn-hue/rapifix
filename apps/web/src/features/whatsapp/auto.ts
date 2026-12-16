@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
-import { collection, doc, limit, onSnapshot, orderBy, query, serverTimestamp, setDoc } from "firebase/firestore";
+import { collection, doc, limit, onSnapshot, orderBy, query, serverTimestamp, setDoc, where } from "firebase/firestore";
 import { toast } from "sonner";
 import {
-  col, waAutoSettings, waAvailability, waCol, type QueueWhatsAppInput, type WaAutoSettings, type WaAvailability, type WaOutbox, type WaStatusDoc,
+  col, opsCol, waAutoSettings, waAvailability, waCol, waScheduleLabel, type MessageLog, type QueueWhatsAppInput, type WaAutoEvent, type WaAutoSettings,
+  type WaAvailability, type WaOutbox, type WaProvider, type WaSenderStatusDoc, type WaStatusDoc,
 } from "@rapifix/shared";
 import { callable, db, TENANT_ID } from "@/lib/firebase";
 import { errorMessage } from "@/lib/errors";
@@ -10,7 +11,11 @@ import { useDocData, useQueryData } from "@/lib/firestore/hooks";
 
 export const WA_DOC_URL = "https://github.com/intellishiphn-hue/rapifix/blob/main/docs/WHATSAPP-AUTOMATICO.md";
 
-export const queueWhatsApp = callable<QueueWhatsAppInput, { id: string; duplicate: boolean }>("queueWhatsApp");
+export const WASENDER_DOC_URL = "https://github.com/intellishiphn-hue/rapifix/blob/main/docs/WHATSAPP-WASENDER.md";
+
+export const queueWhatsApp = callable<QueueWhatsAppInput, { id: string; duplicate: boolean; scheduledFor?: number | null; provider?: WaProvider }>("queueWhatsApp");
+/** Solo administración: estado de la sesión de WaSender o mensaje de prueba (la clave nunca sale del servidor). */
+export const wasenderAdmin = callable<{ action: "status" } | { action: "test"; to: string }, { state?: WaSenderStatusDoc["state"]; raw?: string | null; id?: string; status?: string; error?: string | null }>("wasenderAdmin");
 export const retryWhatsApp = callable<{ id: string }, { ok: boolean }>("retryWhatsApp");
 export const cancelWhatsApp = callable<{ id: string }, { ok: boolean }>("cancelWhatsApp");
 export const createWaWorkerToken = callable<Record<string, never>, { token: string; url: string }>("createWaWorkerToken");
@@ -18,9 +23,10 @@ export const revokeWaWorkerToken = callable<Record<string, never>, { ok: boolean
 
 const waSettingsRef = () => doc(db, col.settings(TENANT_ID), "whatsapp");
 const waStatusRef = () => doc(db, waCol.status(TENANT_ID), "current");
+const cloudStatusRef = () => doc(db, waCol.status(TENANT_ID), "wasender");
 const outboxRef = (id: string) => doc(db, waCol.outbox(TENANT_ID), id);
 
-export async function saveWaAutoSettings(patch: Partial<WaAutoSettings>, uid: string) {
+export async function saveWaAutoSettings(patch: Partial<Omit<WaAutoSettings, "autoEvents">> & { autoEvents?: Partial<Record<WaAutoEvent, boolean>> }, uid: string) {
   await setDoc(waSettingsRef(), { ...patch, updatedAt: serverTimestamp(), updatedBy: uid }, { merge: true });
 }
 
@@ -35,12 +41,23 @@ function useNow(everyMs = 20_000) {
 }
 
 /** Configuración y estado en vivo del WhatsApp automático. */
-export function useWaAuto(): { settings: WaAutoSettings; status: WaStatusDoc | null; availability: WaAvailability; loading: boolean } {
-  const cfg = useDocData<Partial<WaAutoSettings> & { id: string }>(waSettingsRef(), `wa-settings-${TENANT_ID}`);
+export function useWaAuto(): { settings: WaAutoSettings; status: WaStatusDoc | null; cloud: WaSenderStatusDoc | null; availability: WaAvailability; loading: boolean } {
+  const cfg = useDocData<Parameters<typeof waAutoSettings>[0] & { id: string }>(waSettingsRef(), `wa-settings-${TENANT_ID}`);
   const st = useDocData<WaStatusDoc & { id: string }>(waStatusRef(), `wa-status-${TENANT_ID}`);
+  const cl = useDocData<WaSenderStatusDoc & { id: string }>(cloudStatusRef(), `wa-cloud-${TENANT_ID}`);
   const now = useNow();
   const settings = waAutoSettings(cfg.data);
-  return { settings, status: st.data, availability: waAvailability(settings, st.data, now), loading: cfg.loading || st.loading };
+  return { settings, status: st.data, cloud: cl.data, availability: waAvailability(settings, st.data, now, cl.data), loading: cfg.loading || st.loading };
+}
+
+/** Mensajes de WhatsApp de una orden (historial, con su estado). Sin índice compuesto: se ordena aquí. */
+export function useOrderMessages(orderId: string | null, enabled = true) {
+  const state = useQueryData<MessageLog & { delivery?: string | null }>(
+    orderId && enabled ? query(collection(db, opsCol.messages(TENANT_ID)), where("orderId", "==", orderId), limit(50)) : null,
+    `order-messages-${orderId}-${enabled}`,
+  );
+  const rows = [...state.data].sort((a, b) => (b.at?.toMillis?.() ?? Number.MAX_SAFE_INTEGER) - (a.at?.toMillis?.() ?? Number.MAX_SAFE_INTEGER));
+  return { ...state, data: rows };
 }
 
 export function useOutbox(max = 100) {
@@ -82,6 +99,11 @@ export function trackOutbox(id: string, name: string) {
   }, 90_000);
 }
 
+/** Aviso cuando el mensaje de WaSender quedó programado para la siguiente apertura. */
+export function toastScheduled(name: string, atMs: number) {
+  toast.success(`Aviso automático para ${name} programado: sale ${waScheduleLabel(atMs, Date.now())} (fuera de la franja para automáticos).`, { duration: 6000 });
+}
+
 export interface WaTarget {
   phone: string;
   name: string;
@@ -91,9 +113,25 @@ export interface WaTarget {
   orderCode?: string | null;
   washId?: string | null;
   hold?: boolean;
+  /** aviso automático por evento (respeta la franja opcional de Ajustes) */
+  auto?: boolean;
 }
 
 /** Encola un mensaje (omite los campos vacíos: Firebase convierte undefined en null). */
+export async function enqueueWhatsAppFull(t: WaTarget) {
+  return queueWhatsApp({
+    to: t.phone,
+    name: t.name.slice(0, 120),
+    body: t.body.trim(),
+    context: t.context.slice(0, 40),
+    ...(t.orderId ? { orderId: t.orderId } : {}),
+    ...(t.orderCode ? { orderCode: t.orderCode } : {}),
+    ...(t.washId ? { washId: t.washId } : {}),
+    ...(t.hold ? { hold: true } : {}),
+    ...(t.auto ? { auto: true } : {}),
+  });
+}
+
 export async function enqueueWhatsApp(t: WaTarget): Promise<string> {
   const r = await queueWhatsApp({
     to: t.phone,
@@ -109,21 +147,24 @@ export async function enqueueWhatsApp(t: WaTarget): Promise<string> {
 }
 
 /**
- * "Enviar sin preguntar": si está activo y la computadora del taller está conectada, encola el aviso
- * y devuelve true. Si no, devuelve false y quien llama abre el compositor como siempre.
+ * Avisos automáticos por evento (Ajustes > WhatsApp): si el aviso está activo y el envío automático está
+ * disponible, lo encola y devuelve true. Si no, devuelve false y quien llama abre el compositor como siempre.
  */
-export function useWaSilentSend() {
+export function useWaAutoSend() {
   const { settings, availability } = useWaAuto();
-  const enabled = settings.waAutoSilent && availability === "ready";
-  return useCallback(async (t: WaTarget): Promise<boolean> => {
-    if (!enabled || !t.phone || !t.body.trim()) return false;
+  const events = settings.autoEvents;
+  const ready = settings.waAuto && availability === "ready";
+  return useCallback(async (event: WaAutoEvent, t: WaTarget): Promise<boolean> => {
+    if (!ready || !events[event] || !t.phone || !t.body.trim()) return false;
     try {
-      const id = await enqueueWhatsApp(t);
-      if (id) trackOutbox(id, t.name);
+      const r = await enqueueWhatsAppFull({ ...t, auto: true });
+      if (r.scheduledFor) toastScheduled(t.name, r.scheduledFor);
+      else if (r.id) trackOutbox(r.id, t.name);
       return true;
     } catch (err) {
       toast.error(`${errorMessage(err)} Puede enviarlo a mano.`);
       return false;
     }
-  }, [enabled]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, JSON.stringify(events)]);
 }

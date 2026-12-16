@@ -66,3 +66,5 @@ export {
   onWorkOrderHistory, onQuoteHistory, onMaintenanceHistory, onWashHistory, onLoyaltyHistory, onMembershipHistory, onVehicleHistory,
   onCustomerHistory, onCompanyHistory,
 } from "./triggers/history";
+// WhatsApp en la nube con WaSenderAPI (misma cola): envío programado, prueba de conexión y webhook opcional
+export { wasenderTick, wasenderAdmin, wasenderWebhook } from "./public/wasender";

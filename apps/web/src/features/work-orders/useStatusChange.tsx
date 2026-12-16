@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { toast } from "sonner";
-import { STATUS_META, templateForStatus, templateUsesHistory, type WorkOrder, type WorkOrderStatus } from "@rapifix/shared";
+import { STATUS_META, templateForStatus, waEventForStatus, templateUsesHistory, type WorkOrder, type WorkOrderStatus } from "@rapifix/shared";
 import { useAuth } from "@/lib/auth/useAuth";
 import { errorMessage } from "@/lib/errors";
 import { Button } from "@/components/ui/Button";
@@ -10,7 +10,7 @@ import { changeWorkOrderStatus } from "./api";
 import { StatusChangeDialog } from "./StatusChangeDialog";
 import { WhatsAppComposer } from "./WhatsAppComposer";
 import { historyUrlForOrder, messageForStatus } from "./whatsapp";
-import { useWaSilentSend } from "@/features/whatsapp/auto";
+import { useWaAutoSend } from "@/features/whatsapp/auto";
 
 const NEEDS_FORM: WorkOrderStatus[] = ["DELIVERED", "CANCELLED"];
 
@@ -25,7 +25,7 @@ export function useStatusChange() {
   const [form, setForm] = useState<{ order: WorkOrder; to: WorkOrderStatus } | null>(null);
   const [message, setMessage] = useState<{ order: WorkOrder; text: string } | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const silentSend = useWaSilentSend();
+  const autoSend = useWaAutoSend();
   const desk = role === "admin" || role === "manager" || role === "reception";
 
   const change = async (order: WorkOrder, to: WorkOrderStatus) => {
@@ -42,9 +42,9 @@ export function useStatusChange() {
       const key = templateForStatus(to)?.key;
       const historial = desk && key && templateUsesHistory(key) ? await historyUrlForOrder(order) : "";
       const text = desk ? messageForStatus(order, to, settings, historial) : null;
-      // Con "Enviar sin preguntar" el aviso sale solo; si no se puede, se abre el mensaje como siempre.
+      // Si el aviso automático de este evento está activo (Ajustes > WhatsApp) sale solo; si no, se abre el mensaje.
       const phone = order.customer.whatsapp || order.customer.phone || "";
-      if (text && !(await silentSend({ phone, name: order.customer.fullName, body: text, context: "orden", orderId: order.id, orderCode: order.code }))) {
+      if (text && !(await autoSend(waEventForStatus(to), { phone, name: order.customer.fullName, body: text, context: "orden", orderId: order.id, orderCode: order.code }))) {
         setMessage({ order, text });
       }
     } catch (err) {

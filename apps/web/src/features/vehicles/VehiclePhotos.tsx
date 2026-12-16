@@ -1,5 +1,6 @@
-import { useRef, useState } from "react";
-import { Camera, ImagePlus, Star, Trash2 } from "lucide-react";
+import { useState } from "react";
+import { Camera, Star, Trash2 } from "lucide-react";
+import { PhotoSourceButtons, usePhotoPicker } from "@/components/common/PhotoPicker";
 import { toast } from "sonner";
 import type { Vehicle, VehiclePhoto } from "@rapifix/shared";
 import { useAuth, useDisplayName } from "@/lib/auth/useAuth";
@@ -19,14 +20,13 @@ export function VehiclePhotos({ vehicle }: { vehicle: Vehicle }) {
   const [viewing, setViewing] = useState<VehiclePhoto | null>(null);
   const [deleting, setDeleting] = useState<VehiclePhoto | null>(null);
   const [busy, setBusy] = useState(false);
-  const fileRef = useRef<HTMLInputElement>(null);
-  const cameraRef = useRef<HTMLInputElement>(null);
+  const picker = usePhotoPicker((files) => void upload(files));
   const canWrite = can("vehicles.write");
   const canDelete = role === "admin" || role === "manager";
 
-  const upload = async (files: FileList | null) => {
-    if (!files?.length || !user) return;
-    const list = Array.from(files).slice(0, 12);
+  const upload = async (files: File[]) => {
+    if (!files.length || !user) return;
+    const list = files.slice(0, 12);
     let cover = !vehicle.coverPhotoUrl;
     try {
       for (let i = 0; i < list.length; i++) {
@@ -39,8 +39,6 @@ export function VehiclePhotos({ vehicle }: { vehicle: Vehicle }) {
       toast.error(errorMessage(err));
     } finally {
       setProgress(null);
-      if (fileRef.current) fileRef.current.value = "";
-      if (cameraRef.current) cameraRef.current.value = "";
     }
   };
 
@@ -74,10 +72,8 @@ export function VehiclePhotos({ vehicle }: { vehicle: Vehicle }) {
     <div className="p-5">
       {canWrite && (
         <div className="mb-5 flex flex-wrap items-center gap-2">
-          <input ref={fileRef} type="file" accept="image/*" multiple hidden onChange={(e) => void upload(e.target.files)} />
-          <input ref={cameraRef} type="file" accept="image/*" capture="environment" hidden onChange={(e) => void upload(e.target.files)} />
-          <Button icon={<Camera className="h-4 w-4" />} onClick={() => cameraRef.current?.click()} disabled={!!progress} className="sm:hidden">Tomar foto</Button>
-          <Button variant="secondary" icon={<ImagePlus className="h-4 w-4" />} onClick={() => fileRef.current?.click()} disabled={!!progress}>Subir fotos</Button>
+          {picker.element}
+          <PhotoSourceButtons size="md" disabled={!!progress} onPick={(source) => picker.open(source, { multiple: true })} />
           {progress && (
             <div className="flex min-w-[200px] flex-1 items-center gap-3 text-sm text-slate-600">
               <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-100">

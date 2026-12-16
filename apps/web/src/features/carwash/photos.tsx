@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { addDoc, collection, deleteDoc, doc, orderBy, query, serverTimestamp } from "firebase/firestore";
 import { deleteObject, ref as storageRef } from "firebase/storage";
 import { toast } from "sonner";
-import { Camera, ChevronLeft, ChevronRight, ImageIcon, Loader2, Trash2, X } from "lucide-react";
+import { Camera, ChevronLeft, ChevronRight, ImageIcon, ImagePlus, Loader2, Trash2, X } from "lucide-react";
 import {
   carwashCol, carwashStoragePath, groupWashPhotos, washPhotoSlots, WASH_PHOTO_STAGE_LABELS, WASH_PHOTO_STAGES, WASH_PHOTOS_PER_STAGE,
   type Wash, type WashPhoto, type WashPhotoStage,
@@ -16,6 +16,7 @@ import { formatDate } from "@/lib/format";
 import { newId, uploadImage } from "@/lib/storage";
 import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/Button";
+import { PhotoSourceButtons, usePhotoPicker, type PhotoSource } from "@/components/common/PhotoPicker";
 import { msOf } from "./ui";
 
 // ============================================================================
@@ -94,38 +95,34 @@ export async function deleteWashPhoto(washId: string, photo: WashPhoto) {
 interface PickTarget { wash: { id: string; code?: string }; stage: WashPhotoStage; existing: number }
 
 /**
- * Botón de cámara desde cualquier lugar (cola, detalle, aviso de "listo").
+ * Fotos del lavado desde cualquier lugar (cola, detalle, aviso de "listo"): cámara o galería.
  * Renderice `element` una vez y llame `pick()` dentro de un clic del usuario.
  */
 export function useWashPhotoPicker() {
   const { user } = useAuth();
   const name = useDisplayName();
-  const input = useRef<HTMLInputElement>(null);
   const target = useRef<PickTarget | null>(null);
 
-  const pick = (wash: PickTarget["wash"], stage: WashPhotoStage, existing: number) => {
-    if (washPhotoSlots(existing) === 0) {
-      toast.info(`Ya tiene ${WASH_PHOTOS_PER_STAGE} fotos de ${WASH_PHOTO_STAGE_LABELS[stage].toLowerCase()} (el máximo).`);
-      return;
-    }
-    target.current = { wash, stage, existing };
-    input.current?.click();
-  };
-
-  const onFiles = (list: FileList | null) => {
+  const onFiles = (list: File[]) => {
     const t = target.current;
-    const files = Array.from(list ?? []).filter((f) => f.type.startsWith("image/"));
-    if (input.current) input.current.value = "";
+    const files = list.filter((f) => f.type.startsWith("image/"));
     if (!t || !files.length || !user) return;
     const slots = washPhotoSlots(t.existing);
     if (files.length > slots) toast.info(`Solo se guardan ${slots} foto${slots === 1 ? "" : "s"} más (máximo ${WASH_PHOTOS_PER_STAGE} por etapa).`);
     void uploadWashPhotos(t.wash, t.stage, files.slice(0, slots), { uid: user.uid, name });
   };
+  const picker = usePhotoPicker(onFiles);
 
-  const element = (
-    <input ref={input} type="file" accept="image/*" capture="environment" multiple hidden onChange={(e) => onFiles(e.target.files)} />
-  );
-  return { pick, element };
+  const pick = (wash: PickTarget["wash"], stage: WashPhotoStage, existing: number, source: PhotoSource = "camera") => {
+    if (washPhotoSlots(existing) === 0) {
+      toast.info(`Ya tiene ${WASH_PHOTOS_PER_STAGE} fotos de ${WASH_PHOTO_STAGE_LABELS[stage].toLowerCase()} (el máximo).`);
+      return;
+    }
+    target.current = { wash, stage, existing };
+    picker.open(source, { multiple: true });
+  };
+
+  return { pick, element: picker.element };
 }
 
 // ============================================================================
@@ -149,7 +146,7 @@ export function usePendingPhotos(open: boolean) {
   }, [open]);
   useEffect(() => () => current.current.forEach((p) => URL.revokeObjectURL(p.url)), []);
 
-  const add = (list: FileList | null) => {
+  const add = (list: FileList | File[] | null) => {
     const files = Array.from(list ?? []).filter((f) => f.type.startsWith("image/"));
     const slots = washPhotoSlots(current.current.length);
     if (files.length > slots) toast.info(`Máximo ${WASH_PHOTOS_PER_STAGE} fotos de ingreso.`);
@@ -170,26 +167,16 @@ export function usePendingPhotos(open: boolean) {
   return { photos, add, remove, take };
 }
 
-export function PendingPhotosField({ photos, onAdd, onRemove }: { photos: PendingPhoto[]; onAdd: (files: FileList | null) => void; onRemove: (key: string) => void }) {
-  const input = useRef<HTMLInputElement>(null);
+export function PendingPhotosField({ photos, onAdd, onRemove }: { photos: PendingPhoto[]; onAdd: (files: FileList | File[] | null) => void; onRemove: (key: string) => void }) {
+  const picker = usePhotoPicker((files) => onAdd(files));
   const full = photos.length >= WASH_PHOTOS_PER_STAGE;
+  const tile = "flex h-20 w-20 flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-slate-300 text-slate-500 hover:border-brand-400 hover:text-brand-700";
   return (
     <div>
       <div className="mb-1.5 text-[13px] font-medium text-slate-700">
         Fotos de ingreso <span className="font-normal text-slate-400">· opcional, hasta {WASH_PHOTOS_PER_STAGE}</span>
       </div>
-      <input
-        ref={input}
-        type="file"
-        accept="image/*"
-        capture="environment"
-        multiple
-        hidden
-        onChange={(e) => {
-          onAdd(e.target.files);
-          e.target.value = "";
-        }}
-      />
+      {picker.element}
       <div className="flex flex-wrap gap-2">
         {photos.map((p) => (
           <div key={p.key} className="relative h-20 w-20 overflow-hidden rounded-xl bg-slate-100">
@@ -205,14 +192,16 @@ export function PendingPhotosField({ photos, onAdd, onRemove }: { photos: Pendin
           </div>
         ))}
         {!full && (
-          <button
-            type="button"
-            onClick={() => input.current?.click()}
-            className="flex h-20 w-20 flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-slate-300 text-slate-500 hover:border-brand-400 hover:text-brand-700"
-          >
-            <Camera className="h-6 w-6" />
-            <span className="text-[11px] font-semibold">{photos.length ? "Otra" : "Tomar foto"}</span>
-          </button>
+          <>
+            <button type="button" onClick={() => picker.open("camera")} className={tile}>
+              <Camera className="h-6 w-6" />
+              <span className="text-[11px] font-semibold">{photos.length ? "Otra" : "Tomar foto"}</span>
+            </button>
+            <button type="button" onClick={() => picker.open("gallery", { multiple: true })} className={tile}>
+              <ImagePlus className="h-6 w-6" />
+              <span className="text-center text-[11px] font-semibold leading-tight">Subir de galería</span>
+            </button>
+          </>
         )}
       </div>
       {photos.length > 0 && <p className="mt-1.5 text-xs text-slate-500">Se suben al registrar el carro.</p>}
@@ -224,7 +213,7 @@ export function PendingPhotosField({ photos, onAdd, onRemove }: { photos: Pendin
 // Galería del lavado (detalle)
 // ============================================================================
 
-export function WashPhotosSection({ wash, onPick }: { wash: Wash; onPick: (stage: WashPhotoStage, existing: number) => void }) {
+export function WashPhotosSection({ wash, onPick }: { wash: Wash; onPick: (stage: WashPhotoStage, existing: number, source: PhotoSource) => void }) {
   const { can } = useAuth();
   const { groups, loading, error } = useWashPhotoGroups(wash.id);
   const [viewing, setViewing] = useState<{ stage: WashPhotoStage; index: number } | null>(null);
@@ -249,14 +238,12 @@ export function WashPhotosSection({ wash, onPick }: { wash: Wash; onPick: (stage
                   {WASH_PHOTO_STAGE_LABELS[stage]} <span className="ml-0.5 font-normal normal-case text-slate-400">{list.length}/{WASH_PHOTOS_PER_STAGE}</span>
                 </span>
                 {canUpload && !full && (
-                  <Button
-                    size="sm"
-                    variant={stage === "exit" && suggestExit ? "primary" : "secondary"}
-                    icon={<Camera className="h-4 w-4" />}
-                    onClick={() => onPick(stage, list.length)}
-                  >
-                    Agregar fotos de {WASH_PHOTO_STAGE_LABELS[stage].toLowerCase()}
-                  </Button>
+                  <PhotoSourceButtons
+                    primary={stage === "exit" && suggestExit ? "camera" : "none"}
+                    cameraLabel="Foto"
+                    galleryLabel="Galería"
+                    onPick={(source) => onPick(stage, list.length, source)}
+                  />
                 )}
               </div>
               {loading ? (

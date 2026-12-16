@@ -185,6 +185,7 @@ function HistoryTab() {
                   <Badge tone="gray">{m.context}</Badge>
                   <Badge tone={m.mode === "auto" ? "blue" : "gray"}>{m.mode === "auto" ? "Automático" : "Manual"}</Badge>
                   {m.mode === "auto" && m.status && <Badge tone={STATUS_TONE[m.status]}>{WA_OUTBOX_STATUS_LABELS[m.status]}</Badge>}
+                  {m.mode === "auto" && m.status === "sent" && (m as { delivery?: string }).delivery && ["delivered", "read"].includes((m as { delivery?: string }).delivery!) && <Badge tone="green">{(m as { delivery?: string }).delivery === "read" ? "Leído" : "Entregado"}</Badge>}
                   {m.orderId && m.orderCode && <Link to={`/ordenes/${m.orderId}`} className="text-xs font-semibold text-brand-700 hover:underline" onClick={(e) => e.stopPropagation()}>{m.orderCode}</Link>}
                   <span className="ml-auto text-xs text-slate-500">{formatDate(m.at, true)} · {m.createdByName}</span>
                   <span className="w-full truncate text-sm text-slate-600">{m.body.replace(/\n+/g, " ")}</span>
@@ -262,7 +263,9 @@ export function WhatsAppPage() {
       <div className="mb-5 flex items-start gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-600">
         <MessageCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#1faa53]" />
         {!settings.waAuto ? (
-          <p>Los mensajes se envían a mano: el sistema abre WhatsApp con el texto listo y la persona toca enviar. El envío automático se enciende en Configuración → WhatsApp automático.</p>
+          <p>Los mensajes se envían a mano: el sistema abre WhatsApp con el texto listo y la persona toca enviar. El envío automático se elige en Configuración → WhatsApp.</p>
+        ) : availability === "ready" && settings.provider === "wasender" ? (
+          <p>WhatsApp por <b className="text-emerald-700">WaSender (en la nube)</b>: los mensajes salen con un clic, con una pausa de 6 a 10 segundos entre uno y otro.</p>
         ) : availability === "ready" ? (
           <p>WhatsApp automático <b className="text-emerald-700">conectado</b>: los mensajes salen solos desde la computadora del taller, de 7:00 a.m. a 8:00 p.m.</p>
         ) : (

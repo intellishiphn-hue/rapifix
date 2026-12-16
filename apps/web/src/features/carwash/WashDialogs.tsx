@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { AlertTriangle, Ban, BadgeCheck, Copy, CreditCard, Gift, Link2, Loader2, MessageCircle, Pencil, Printer, StickyNote, Undo2, User } from "lucide-react";
@@ -17,6 +17,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Field, Input, Select, Textarea } from "@/components/ui/Field";
 import { useSettings } from "@/features/settings/api";
 import { WhatsAppComposer } from "@/features/work-orders/WhatsAppComposer";
+import { useWaAuto, useWaAutoSend } from "@/features/whatsapp/auto";
 import { CustomerPicker } from "@/features/vehicles/CustomerPicker";
 import { useCustomerVehicles } from "@/features/vehicles/api";
 import { PendingProofsPanel } from "@/features/payments/proofs";
@@ -100,12 +101,32 @@ export function useReadyMessage(w: Wash | null, link: string) {
   });
 }
 
-export function WhatsAppReadyDialog({ wash, onClose }: { wash: Wash | null; onClose: () => void }) {
+export function WhatsAppReadyDialog({ wash, onClose, auto = false }: { wash: Wash | null; onClose: () => void; auto?: boolean }) {
   const pay = useWashPayUrl(wash);
   const text = useReadyMessage(wash, pay.url);
   const { settings } = useCarwashSettings();
   const lv = useLoyaltyView(wash?.plate);
+  // Aviso automático "Carwash listo" (Ajustes > WhatsApp): al marcar Listo sale solo, sin mostrar el mensaje.
+  const autoSend = useWaAutoSend();
+  const wa = useWaAuto();
+  const autoOn = auto && wa.settings.waAuto && wa.availability === "ready" && wa.settings.autoEvents.carwashReady;
+  const tried = useRef<string | null>(null);
+  const [autoSending, setAutoSending] = useState(false);
+  useEffect(() => {
+    if (!wash || !autoOn || !wash.phone || pay.loading || !text || tried.current === wash.id) return;
+    tried.current = wash.id;
+    setAutoSending(true);
+    void autoSend("carwashReady", { phone: wash.phone, name: wash.customerName || formatPlate(wash.plate), body: text, context: "carwash", washId: wash.id })
+      .then((ok) => (ok ? onClose() : setAutoSending(false)));
+  }, [wash, autoOn, pay.loading, text, autoSend, onClose]);
   if (!wash) return null;
+  if (autoSending) {
+    return (
+      <Dialog open onClose={onClose} size="md" title="Avisando al cliente" description={`${wash.code} · ${formatPlate(wash.plate)}`}>
+        <div className="flex items-center justify-center gap-2 py-8 text-sm text-slate-500"><Loader2 className="h-4 w-4 animate-spin" /> Enviando el aviso de carro listo…</div>
+      </Dialog>
+    );
+  }
   const templateKey = isSettled(wash) ? "carwashReadyPaid" : "carwashReady";
   return (
     <Dialog open onClose={onClose} size="md" title="Avisar por WhatsApp" description={`${wash.code} · ${formatPlate(wash.plate)} · ${wash.customerName}`}>
@@ -353,7 +374,7 @@ export function WashDetailDialog({
         {needsCharge(w) && <PendingProofsPanel washId={w.id} washTotal={w.total} />}
 
         {camera.element}
-        <WashPhotosSection wash={w} onPick={(stage, existing) => camera.pick(w, stage, existing)} />
+        <WashPhotosSection wash={w} onPick={(stage, existing, source) => camera.pick(w, stage, existing, source)} />
 
         {cw.loyaltyEvery > 0 && (loyalty.data || lv.gift > 0) && (
           <div className="rounded-xl border border-slate-200 p-3">

@@ -12,6 +12,8 @@ import { cn } from "@/lib/cn";
 import { addOrderEvent } from "./api";
 import { EventTimeline } from "./OrderHistory";
 import { WhatsAppComposer } from "./WhatsAppComposer";
+import { useOrderMessages } from "@/features/whatsapp/auto";
+import { WaLog } from "@/features/whatsapp/WaLog";
 import { messageForStatus, messageFromTemplate, openWhatsApp, PORTAL_ENABLED, useOrderHistoryUrl } from "./whatsapp";
 
 /**
@@ -47,6 +49,9 @@ export function OrderCommunication({ order, events }: { order: WorkOrder; events
   };
 
   const historial = useOrderHistoryUrl(order);
+  // Bitácora de WhatsApp de la orden (mismos roles que leen el historial de mensajes)
+  const canSeeLog = ["admin", "manager", "reception", "seller"].includes(role ?? "");
+  const log = useOrderMessages(order.id, canSeeLog);
   const suggested = messageForStatus(order, order.status, settings, historial);
 
   return (
@@ -80,6 +85,16 @@ export function OrderCommunication({ order, events }: { order: WorkOrder; events
           <Card>
             <CardHeader title="Mensaje sugerido" description="Según el estado actual de la orden." />
             <div className="p-5"><WhatsAppComposer key={historial} order={order} initial={suggested} compact /></div>
+          </Card>
+        )}
+        {canSeeLog && (
+          <Card>
+            <CardHeader title="WhatsApp de esta orden" description="Mensajes enviados y su estado." />
+            <div className="p-5">
+              {log.error ? <p className="text-sm text-red-600">{log.error}</p> : log.loading ? <p className="text-sm text-slate-400">Cargando…</p> : (
+                <WaLog rows={log.data.slice(0, 10).map((m) => ({ ...m, at: m.at }))} empty="Todavía no se le ha escrito al cliente desde esta orden." />
+              )}
+            </div>
           </Card>
         )}
         {canPost && (

@@ -1,21 +1,22 @@
-import { useEffect, useState } from "react";
-import { AlertTriangle, CheckCircle2, Clock, Copy, Info, Loader2, MessageCircle, Send } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { AlertTriangle, CheckCircle2, CheckCheck, Clock, Copy, Info, Loader2, MessageCircle, Pencil, Send } from "lucide-react";
 import { toast } from "sonner";
 import { addDoc, collection, serverTimestamp } from "firebase/firestore";
-import { formatPhoneIntl, normalizePhone, opsCol, WA_AVAILABILITY_LABELS, whatsappLink, type WorkOrder } from "@rapifix/shared";
+import { formatPhoneIntl, normalizePhone, opsCol, WA_AVAILABILITY_LABELS, WA_DELIVERY_LABELS, whatsappLink, type WorkOrder } from "@rapifix/shared";
 import { db, TENANT_ID } from "@/lib/firebase";
 import { useAuth, useDisplayName } from "@/lib/auth/useAuth";
 import { Button } from "@/components/ui/Button";
 import { Textarea } from "@/components/ui/Field";
 import { errorMessage } from "@/lib/errors";
-import { enqueueWhatsApp, trackOutbox, useOutboxDoc, useWaAuto } from "@/features/whatsapp/auto";
+import { enqueueWhatsAppFull, toastScheduled, trackOutbox, useOutboxDoc, useWaAuto } from "@/features/whatsapp/auto";
 import { useCompany } from "@/features/companies/api";
 import { cn } from "@/lib/cn";
 
 /**
  * Mensaje de WhatsApp: el sistema lo prepara y el empleado lo revisa.
- * - Con el WhatsApp automático activo y la computadora del taller conectada: "Enviar" lo pone en la
- *   cola y sale solo (docs/WHATSAPP-AUTOMATICO.md).
+ * - Con WaSender (nube): "Enviar" de un clic. El mensaje se ve como vista previa y se puede editar si se quiere
+ *   (docs/WHATSAPP-WASENDER.md). El estado (En cola, Enviado, Falló) se ve abajo y en un aviso.
+ * - Con OpenWA y la computadora del taller conectada: "Enviar" lo pone en la cola (docs/WHATSAPP-AUTOMATICO.md).
  * - Si no: se abre WhatsApp con el texto listo (envío manual), que siempre queda como respaldo.
  */
 export function WhatsAppComposer({
@@ -59,6 +60,10 @@ export function WhatsAppComposer({
 
   const { settings: wa, availability } = useWaAuto();
   const autoReady = availability === "ready";
+  const cloud = wa.provider === "wasender" && autoReady;
+  // Con WaSender la vista previa basta; el texto se edita solo si la persona lo pide.
+  const [editing, setEditing] = useState(false);
+  const textRef = useRef<HTMLTextAreaElement>(null);
   const [queuedId, setQueuedId] = useState<string | null>(null);
   const [queuing, setQueuing] = useState(false);
   const queued = useOutboxDoc(queuedId).data;
@@ -87,10 +92,12 @@ export function WhatsAppComposer({
   const sendAuto = async (hold: boolean) => {
     setQueuing(true);
     try {
-      const id = await enqueueWhatsApp({ phone, name, body: text, context: ctx, orderId: order?.id, orderCode: order?.code, hold });
-      setQueuedId(id);
-      if (hold) toast.success(`Mensaje para ${name} en cola. Sale cuando encienda la computadora del taller (vence en 12 horas).`);
-      else trackOutbox(id, name);
+      const r = await enqueueWhatsAppFull({ phone, name, body: text, context: ctx, orderId: order?.id, orderCode: order?.code, hold });
+      setQueuedId(r.id);
+      if (r.duplicate) toast.info(`Ese mismo mensaje ya se envió a ${name} hace menos de un minuto.`);
+      else if (hold) toast.success(`Mensaje para ${name} en cola. Sale cuando encienda la computadora del taller (vence en 12 horas).`);
+      else if (r.scheduledFor) toastScheduled(name, r.scheduledFor);
+      else trackOutbox(r.id, name);
       onSent?.("auto");
     } catch (err) {
       toast.error(errorMessage(err));
@@ -99,7 +106,8 @@ export function WhatsAppComposer({
     }
   };
 
-  const whatsappGreen = "bg-[#1faa53] hover:bg-[#178a43]";
+  // "!" para ganarle al color del botón primario (clsx no fusiona clases)
+  const whatsappGreen = "bg-[#1faa53]! hover:bg-[#178a43]! shadow-none";
   const disabled = !text.trim() || !phone;
 
   return (
@@ -115,11 +123,25 @@ export function WhatsAppComposer({
           <span className="text-xs text-slate-500">{order.companyName}</span>
         </div>
       )}
-      <Textarea value={text} onChange={(e) => setText(e.target.value)} rows={compact ? 3 : 4} />
+      {cloud && !editing ? (
+        <div className="group relative">
+          <div className="max-h-56 overflow-y-auto rounded-2xl bg-[#e7fbe0] p-3 pr-10 text-sm leading-relaxed text-slate-800 shadow-sm">
+            <p className="whitespace-pre-wrap break-words">{text ? boldParts(text) : <span className="text-slate-400">Sin texto</span>}</p>
+          </div>
+          <button type="button" onClick={() => { setEditing(true); setTimeout(() => textRef.current?.focus(), 0); }}
+            className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-lg bg-white/90 px-2 py-1 text-xs font-semibold text-slate-600 shadow-sm hover:text-brand-700" aria-label="Editar el mensaje">
+            <Pencil className="h-3.5 w-3.5" /> Editar
+          </button>
+        </div>
+      ) : (
+        <Textarea ref={textRef} value={text} onChange={(e) => setText(e.target.value)} rows={compact ? 3 : 4} />
+      )}
       <div className="flex flex-wrap gap-2">
         {autoReady ? (
           <>
-            <Button className={whatsappGreen} icon={<Send className="h-4 w-4" />} disabled={disabled} loading={queuing} onClick={() => void sendAuto(false)}>Enviar</Button>
+            <Button className={whatsappGreen} icon={<Send className="h-4 w-4" />} disabled={disabled || (!!queued && queued.status !== "failed" && queued.status !== "cancelled")} loading={queuing} onClick={() => void sendAuto(false)}>
+              {queued?.status === "sent" ? "Enviado" : "Enviar"}
+            </Button>
             <Button variant="secondary" icon={<MessageCircle className="h-4 w-4" />} disabled={disabled} onClick={openManual}>Abrir WhatsApp</Button>
           </>
         ) : (
@@ -129,7 +151,7 @@ export function WhatsAppComposer({
       </div>
       {queued && (
         <p className="flex items-start gap-1.5 text-xs font-medium" aria-live="polite">
-          {queued.status === "sent" ? <><CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" /><span className="text-emerald-700">Enviado</span></>
+          {queued.status === "sent" ? <>{queued.delivery === "delivered" || queued.delivery === "read" ? <CheckCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" /> : <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />}<span className="text-emerald-700">{queued.delivery && queued.delivery !== "sent" ? WA_DELIVERY_LABELS[queued.delivery] : "Enviado"}</span></>
             : queued.status === "failed" || queued.status === "cancelled" ? <><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-red-600" /><span className="text-red-700">{queued.status === "failed" ? "Falló" : "Cancelado"}{queued.error ? `: ${queued.error}` : ""}. Puede usar "Abrir WhatsApp".</span></>
             : queued.status === "sending" ? <><Loader2 className="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin text-slate-500" /><span className="text-slate-600">Enviando…</span></>
             : <><Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-500" /><span className="text-slate-600">En cola{queued.error ? ` (reintentando: ${queued.error})` : ""}</span></>}
@@ -139,7 +161,7 @@ export function WhatsAppComposer({
         <div className="flex flex-wrap items-start gap-x-2 gap-y-1 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
           <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
           <span className="min-w-0 flex-1">WhatsApp automático no disponible: {availability === "offline" ? "la computadora del taller está apagada" : WA_AVAILABILITY_LABELS[availability].toLowerCase()}. Envíe a mano con el botón verde.</span>
-          {phone && !queuedId && (
+          {phone && !queuedId && wa.provider === "openwa" && (
             <button type="button" disabled={disabled || queuing} onClick={() => void sendAuto(true)} className="font-semibold underline underline-offset-2 disabled:opacity-50">
               Encolar para cuando encienda
             </button>
@@ -149,10 +171,17 @@ export function WhatsAppComposer({
       <p className="text-xs text-slate-500">
         {!phone
           ? <>No hay un número de WhatsApp para {name}.</>
+          : cloud
+            ? <>Un clic y sale por WaSender a {name} al <span className="tabular whitespace-nowrap font-medium text-slate-700">{formatPhoneIntl(phone)}</span> desde el número del taller.</>
           : autoReady
             ? <>Se envía solo a {name} al <span className="tabular whitespace-nowrap font-medium text-slate-700">{formatPhoneIntl(phone)}</span> desde el número del taller.</>
             : <>Se abre WhatsApp con el mensaje listo para {name} al <span className="tabular whitespace-nowrap font-medium text-slate-700">{formatPhoneIntl(phone)}</span>. Solo toque enviar.</>}
       </p>
     </div>
   );
+}
+
+/** *negritas* como en WhatsApp (vista previa) */
+function boldParts(text: string) {
+  return text.split(/(\*[^*\n]+\*)/g).map((p, i) => (p.length > 2 && p.startsWith("*") && p.endsWith("*") ? <b key={i}>{p.slice(1, -1)}</b> : <span key={i}>{p}</span>));
 }

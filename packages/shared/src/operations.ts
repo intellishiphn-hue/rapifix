@@ -200,6 +200,10 @@ export interface MessageLog {
   /** solo en modo auto: queued, sending, sent, failed, cancelled */
   status?: "queued" | "sending" | "sent" | "failed" | "cancelled";
   error?: string | null;
+  /** proveedor del envío automático (openwa o wasender) */
+  provider?: string;
+  /** estado de entrega del webhook de WaSender (opcional) */
+  delivery?: "sent" | "delivered" | "read" | "failed" | null;
   createdBy: string;
   createdByName: string;
   at: TimestampLike;

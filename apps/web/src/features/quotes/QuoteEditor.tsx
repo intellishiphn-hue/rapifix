@@ -15,6 +15,7 @@ import { Dialog } from "@/components/ui/Dialog";
 import { EmptyState, ErrorState, Skeleton } from "@/components/ui/Feedback";
 import { useSettings } from "@/features/settings/api";
 import { WhatsAppComposer } from "@/features/work-orders/WhatsAppComposer";
+import { useWaAutoSend } from "@/features/whatsapp/auto";
 import { orderVars } from "@/features/work-orders/whatsapp";
 import { newQuoteVersion, saveQuote, sendQuote, useOrderQuotes } from "./api";
 import { applyCoupon, removeCoupon } from "@/features/coupons/api";
@@ -57,6 +58,7 @@ export function QuoteEditor({ order }: { order: WorkOrder }) {
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const autoSend = useWaAutoSend();
   const [recording, setRecording] = useState(false);
   const [modifying, setModifying] = useState<Quote | null>(null);
   const [discarding, setDiscarding] = useState(false);
@@ -205,7 +207,10 @@ export function QuoteEditor({ order }: { order: WorkOrder }) {
               <Button icon={<Send className="h-4 w-4" />} loading={saving} disabled={!lines.length} onClick={() => void run(async () => {
                 if (!(await sendCurrent())) return;
                 toast.success(isRevision ? "Cambios enviados. El cliente los ve en su link para aprobarlos." : "Cotización enviada. Ya está en el portal del cliente.");
-                setMessage(quoteMessage(preview?.totals.total ?? 0));
+                const text = quoteMessage(preview?.totals.total ?? 0);
+                // Aviso automático "Cotización lista" (Ajustes > WhatsApp); si no está activo, se abre el mensaje.
+                const phone = order.customer.whatsapp || order.customer.phone || "";
+                if (!(await autoSend("quoteReady", { phone, name: order.customer.fullName, body: text, context: "cotización", orderId: order.id, orderCode: order.code }))) setMessage(text);
               })}>Enviar al cliente</Button>
             </div>
           </div>

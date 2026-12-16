@@ -3,7 +3,7 @@ import { toast } from "sonner";
 import { AlertTriangle, ArrowRight, Info } from "lucide-react";
 import {
   formatOdometer, isCreditTerms, isOdometerLower, orderDueKey, paymentTermsLabel, normalizeUnit, odometerFieldLabel, STATUS_META,
-  templateForStatus, templateUsesHistory, type OdometerUnit, type WorkOrder, type WorkOrderStatus,
+  templateForStatus, templateUsesHistory, waEventForStatus, type OdometerUnit, type WorkOrder, type WorkOrderStatus,
 } from "@rapifix/shared";
 import { errorMessage } from "@/lib/errors";
 import { Dialog } from "@/components/ui/Dialog";
@@ -15,13 +15,13 @@ import { changeWorkOrderStatus } from "./api";
 import { StatusBadge } from "./StatusBadge";
 import { WhatsAppComposer } from "./WhatsAppComposer";
 import { historyUrlForOrder, messageForStatus } from "./whatsapp";
-import { useWaSilentSend } from "@/features/whatsapp/auto";
+import { useWaAutoSend } from "@/features/whatsapp/auto";
 import { useAuth } from "@/lib/auth/useAuth";
 import { keyLabel, useCompany } from "@/features/companies/api";
 
 export function StatusChangeDialog({ order, to, onClose }: { order: WorkOrder; to: WorkOrderStatus | null; onClose: () => void }) {
   const { settings } = useSettings();
-  const silentSend = useWaSilentSend();
+  const autoSend = useWaAutoSend();
   const [note, setNote] = useState("");
   const [km, setKm] = useState("");
   const orderUnit = normalizeUnit(order.mileageUnit);
@@ -75,7 +75,7 @@ export function StatusChangeDialog({ order, to, onClose }: { order: WorkOrder; t
       const historial = !cancelling && key && templateUsesHistory(key) ? await historyUrlForOrder(order) : "";
       const msg = cancelling ? null : messageForStatus(order, to, settings, historial);
       const phone = order.customer.whatsapp || order.customer.phone || "";
-      if (msg && !(await silentSend({ phone, name: order.customer.fullName, body: msg, context: "orden", orderId: order.id, orderCode: order.code }))) setMessage(msg);
+      if (msg && !(await autoSend(waEventForStatus(to), { phone, name: order.customer.fullName, body: msg, context: "orden", orderId: order.id, orderCode: order.code }))) setMessage(msg);
       else onClose();
     } catch (err) {
       toast.error(errorMessage(err));

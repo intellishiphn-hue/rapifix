@@ -5,6 +5,7 @@
  */
 import { z } from "zod";
 import type { TimestampLike } from "./types";
+import { waAutoWindow, WA_AUTO_FROM_DEFAULT, WA_AUTO_TO_DEFAULT } from "./waSender";
 
 export const waCol = {
   outbox: (tid: string) => `tenants/${tid}/waOutbox`,
@@ -47,6 +48,13 @@ export interface WaOutbox {
   expiresAt: TimestampLike;
   nextAttemptAt: TimestampLike;
   leaseUntil: TimestampLike | null;
+  /** quién lo envía: OpenWA (computadora del taller) o WaSender (nube). Sin campo = OpenWA (mensajes viejos). */
+  provider?: WaProvider;
+  /** aviso automático (por evento o generado por el sistema): el único que respeta la franja opcional de Ajustes */
+  auto?: boolean;
+  /** estado de entrega reportado por el webhook de WaSender (opcional) */
+  delivery?: "sent" | "delivered" | "read" | "failed" | null;
+  deliveryAt?: TimestampLike | null;
 }
 
 /** Estado simplificado de la sesión de WhatsApp en la computadora del taller. */
@@ -82,23 +90,86 @@ export interface WaStatusDoc {
   tokenCreatedAt?: TimestampLike | null;
 }
 
+/** Cómo salen los mensajes: a mano (wa.me), OpenWA (computadora del taller) o WaSender (nube). */
+export const WA_PROVIDERS = ["manual", "openwa", "wasender"] as const;
+export type WaProvider = (typeof WA_PROVIDERS)[number];
+export const WA_PROVIDER_LABELS: Record<WaProvider, string> = {
+  manual: "Manual (wa.me)",
+  openwa: "OpenWA (computadora del taller)",
+  wasender: "WaSender (en la nube)",
+};
+
+/**
+ * Avisos que pueden salir solos (sin abrir el mensaje). Cada uno va a UN cliente por un evento suyo.
+ * - quoteReady, vehicleReady, orderStatus, carwashReady: cuando alguien hace la acción en el panel.
+ * - appointmentReminder, followUp: los genera el servidor una vez al día (8:00 a.m.), solo con WaSender u OpenWA.
+ */
+export const WA_AUTO_EVENTS = ["quoteReady", "vehicleReady", "orderStatus", "carwashReady", "appointmentReminder", "followUp"] as const;
+export type WaAutoEvent = (typeof WA_AUTO_EVENTS)[number];
+export const WA_AUTO_EVENT_LABELS: Record<WaAutoEvent, { label: string; hint: string }> = {
+  quoteReady: { label: "Cotización lista", hint: "Al enviar la cotización de una orden." },
+  vehicleReady: { label: "Vehículo listo", hint: "Al pasar la orden a Listo." },
+  orderStatus: { label: "Otros cambios de estado de la orden", hint: "Recibido, en reparación, esperando repuesto, entregado..." },
+  carwashReady: { label: "Carwash listo", hint: "Al marcar un lavado como listo." },
+  appointmentReminder: { label: "Recordatorio de cita un día antes", hint: "A las 8:00 a.m. del día anterior a la cita." },
+  followUp: { label: "Seguimiento post-servicio", hint: "A las 8:00 a.m. del día hábil siguiente a la entrega." },
+};
+/** Estos venían de "Enviar sin preguntar" de OpenWA (cambios de estado de la orden). */
+const STATUS_EVENTS: readonly WaAutoEvent[] = ["quoteReady", "vehicleReady", "orderStatus"];
+
 /** settings/whatsapp (lo guardan administración y gerencia) */
 export interface WaAutoSettings {
+  /** hay un proveedor automático (openwa o wasender). Se guarda junto con `provider` por compatibilidad. */
   waAuto: boolean;
+  /** compatibilidad: "Enviar sin preguntar" de OpenWA (equivale a los avisos de estado de la orden) */
   waAutoSilent: boolean;
   dailyLimit: number;
+  provider: WaProvider;
+  autoEvents: Record<WaAutoEvent, boolean>;
+  /** "Solo enviar automáticos entre X y Y" (apagado por defecto; nunca aplica a los envíos de un clic) */
+  autoHoursOnly: boolean;
+  autoFromHour: number;
+  autoToHour: number;
 }
 export const WA_DEFAULT_DAILY_LIMIT = 200;
-export const DEFAULT_WA_AUTO: WaAutoSettings = { waAuto: false, waAutoSilent: false, dailyLimit: WA_DEFAULT_DAILY_LIMIT };
+const NO_EVENTS = Object.fromEntries(WA_AUTO_EVENTS.map((e) => [e, false])) as Record<WaAutoEvent, boolean>;
+export const DEFAULT_WA_AUTO: WaAutoSettings = {
+  waAuto: false, waAutoSilent: false, dailyLimit: WA_DEFAULT_DAILY_LIMIT, provider: "manual", autoEvents: NO_EVENTS,
+  autoHoursOnly: false, autoFromHour: WA_AUTO_FROM_DEFAULT, autoToHour: WA_AUTO_TO_DEFAULT,
+};
 
-export function waAutoSettings(data: Partial<WaAutoSettings> | null | undefined): WaAutoSettings {
+type StoredWaSettings = Partial<Omit<WaAutoSettings, "autoEvents" | "provider">> & { provider?: unknown; autoEvents?: Partial<Record<string, unknown>> | null };
+
+export function waAutoSettings(data: StoredWaSettings | null | undefined): WaAutoSettings {
   const limit = Number(data?.dailyLimit);
+  const provider: WaProvider = (WA_PROVIDERS as readonly unknown[]).includes(data?.provider)
+    ? (data!.provider as WaProvider)
+    : data?.waAuto === true ? "openwa" : "manual";
+  const silent = data?.waAutoSilent === true;
+  const stored = data?.autoEvents ?? {};
+  const win = waAutoWindow(data?.autoFromHour, data?.autoToHour);
+  const autoEvents = Object.fromEntries(WA_AUTO_EVENTS.map((e) => [e, typeof stored[e] === "boolean" ? stored[e] : STATUS_EVENTS.includes(e) && silent])) as Record<WaAutoEvent, boolean>;
   return {
-    waAuto: data?.waAuto === true,
-    waAutoSilent: data?.waAutoSilent === true,
+    waAuto: provider !== "manual",
+    waAutoSilent: silent,
     dailyLimit: Number.isInteger(limit) && limit >= 1 && limit <= 1000 ? limit : WA_DEFAULT_DAILY_LIMIT,
+    provider,
+    autoEvents,
+    autoHoursOnly: data?.autoHoursOnly === true,
+    autoFromHour: win.from,
+    autoToHour: win.to,
   };
 }
+
+/** Aviso automático que corresponde a un cambio de estado de la orden. */
+export function waEventForStatus(status: string): WaAutoEvent {
+  if (status === "READY") return "vehicleReady";
+  if (status === "QUOTE_SENT") return "quoteReady";
+  return "orderStatus";
+}
+
+/** Proveedor de un mensaje de la cola (los viejos, sin campo, son de OpenWA). */
+export const outboxProvider = (m: { provider?: unknown }): WaProvider => (m.provider === "wasender" ? "wasender" : "openwa");
 
 /** Si el worker no reporta en este tiempo, se considera apagado. */
 export const WA_ONLINE_MS = 2 * 60_000;
@@ -136,11 +207,30 @@ export function waWorkerOnline(status: Pick<WaStatusDoc, "lastSeenAt"> | null | 
   return seen > 0 && nowMs - seen <= WA_ONLINE_MS;
 }
 
-export type WaAvailability = "ready" | "off" | "offline" | "unlinked" | "starting" | "gateway_down";
+export type WaAvailability = "ready" | "off" | "offline" | "unlinked" | "starting" | "gateway_down" | "cloud_unlinked" | "cloud_key";
+
+/** waStatus/wasender: último estado conocido de la sesión de WaSender (lo escribe el servidor). */
+export interface WaSenderStatusDoc {
+  state?: "connected" | "connecting" | "disconnected" | "bad_key" | "error";
+  checkedAt?: TimestampLike | null;
+  lastSentAt?: TimestampLike | null;
+  lastError?: string | null;
+}
 
 /** ¿Se puede mandar ahora mismo en automático? */
-export function waAvailability(settings: Pick<WaAutoSettings, "waAuto">, status: WaStatusDoc | null | undefined, nowMs: number): WaAvailability {
-  if (!settings.waAuto) return "off";
+export function waAvailability(
+  settings: Pick<WaAutoSettings, "waAuto"> & { provider?: WaProvider },
+  status: WaStatusDoc | null | undefined,
+  nowMs: number,
+  cloud?: WaSenderStatusDoc | null,
+): WaAvailability {
+  if (!settings.waAuto || settings.provider === "manual") return "off";
+  if (settings.provider === "wasender") {
+    // Sin consultar todavía: se intenta (el servidor avisa si falla).
+    if (cloud?.state === "bad_key") return "cloud_key";
+    if (cloud?.state === "disconnected") return "cloud_unlinked";
+    return "ready";
+  }
   if (!waWorkerOnline(status, nowMs)) return "offline";
   switch (status?.sessionStatus) {
     case "connected": return "ready";
@@ -157,6 +247,8 @@ export const WA_AVAILABILITY_LABELS: Record<WaAvailability, string> = {
   unlinked: "WhatsApp desvinculado: escanee el QR en la computadora del taller",
   starting: "WhatsApp se está conectando",
   gateway_down: "OpenWA no responde en la computadora del taller",
+  cloud_unlinked: "WaSender desconectado: escanee el QR en wasenderapi.com",
+  cloud_key: "WaSender rechazó la clave (revise el secreto WASENDER_API_KEY)",
 };
 
 /** WhatsApp identifica el chat como <dígitos>@c.us */
@@ -223,6 +315,8 @@ export const queueWhatsAppSchema = z.object({
   washId: z.string().trim().min(1).max(128).nullish(),
   /** encolar aunque la computadora esté apagada (sale cuando encienda, si no ha vencido) */
   hold: z.boolean().nullish(),
+  /** aviso automático por evento (Ajustes > WhatsApp). Los de un clic no lo llevan y salen siempre ya. */
+  auto: z.boolean().nullish(),
 });
 export type QueueWhatsAppInput = z.input<typeof queueWhatsAppSchema>;
 export const waOutboxIdSchema = z.object({ id: z.string().trim().min(1).max(128) });

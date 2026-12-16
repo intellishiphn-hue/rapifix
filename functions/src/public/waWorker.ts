@@ -2,7 +2,7 @@ import { onRequest } from "firebase-functions/v2/https";
 import { logger } from "firebase-functions/v2";
 import { FieldValue, type Timestamp } from "firebase-admin/firestore";
 import {
-  inWaSendWindow, waAfterFailure, waChatId, waCol, waEligible, waExpired, waPending, waSessionState, WA_LEASE_MS, WA_MAX_ATTEMPTS, WA_PULL_MAX,
+  inWaSendWindow, outboxProvider, waAfterFailure, waChatId, waCol, waEligible, waExpired, waPending, waSessionState, WA_LEASE_MS, WA_MAX_ATTEMPTS, WA_PULL_MAX,
   type WaOutboxStatus,
 } from "@rapifix/shared";
 import { db } from "../lib/admin";
@@ -57,13 +57,14 @@ async function heartbeat(tid: string, body: Record<string, unknown>) {
   return { ok: true, sessionStatus: next.sessionStatus };
 }
 
-type Row = { status: WaOutboxStatus; expiresAt: Timestamp; nextAttemptAt?: Timestamp; leaseUntil?: Timestamp | null; attempts?: number; to: string; body: string };
+type Row = { provider?: string; status: WaOutboxStatus; expiresAt: Timestamp; nextAttemptAt?: Timestamp; leaseUntil?: Timestamp | null; attempts?: number; to: string; body: string };
 
 async function pull(tid: string, body: Record<string, unknown>) {
   const nowMs = Date.now();
   const max = Math.max(1, Math.min(WA_PULL_MAX, Number(body.max) || WA_PULL_MAX));
   const snap = await db.collection(waCol.outbox(tid)).where("status", "in", ["queued", "sending"]).limit(60).get();
-  const rows = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Row) }));
+  // Solo los mensajes de OpenWA: los de WaSender los envía el servidor (wasenderTick).
+  const rows = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Row) })).filter((r) => outboxProvider(r) === "openwa");
 
   // Barrido de vencidos: no se mandan avisos viejos.
   const expired = rows.filter((r) => waPending(r, nowMs) && waExpired(r, nowMs));
@@ -76,7 +77,7 @@ async function pull(tid: string, body: Record<string, unknown>) {
     mirrorStatus(tx, tid, r.id, "cancelled", error);
   })));
 
-  if (!(await loadWaSettings(tid)).waAuto) return { messages: [], reason: "apagado" };
+  if ((await loadWaSettings(tid)).provider !== "openwa") return { messages: [], reason: "apagado" };
   if (!inWaSendWindow(nowMs)) return { messages: [], reason: "fuera_de_horario" };
 
   const candidates = rows
@@ -90,7 +91,7 @@ async function pull(tid: string, body: Record<string, unknown>) {
     const out: Array<{ id: string; to: string; chatId: string; body: string; attempt: number }> = [];
     for (const doc of fresh) {
       const d = doc.data() as Row | undefined;
-      if (!d || !waEligible(d, nowMs)) continue;
+      if (!d || outboxProvider(d) !== "openwa" || !waEligible(d, nowMs)) continue;
       const attempts = Number(d.attempts ?? 0) + 1;
       const chatId = waChatId(d.to);
       // Un "enviando" con permiso vencido que ya gastó sus intentos, o un número imposible: falla.

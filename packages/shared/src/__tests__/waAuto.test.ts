@@ -64,8 +64,8 @@ describe("estado del worker", () => {
     expect(waAvailability({ waAuto: true }, { lastSeenAt: seen, sessionStatus: "gateway_down" }, NOW)).toBe("gateway_down");
   });
   it("configuración con valores por defecto seguros", () => {
-    expect(waAutoSettings(null)).toEqual({ waAuto: false, waAutoSilent: false, dailyLimit: 200 });
-    expect(waAutoSettings({ waAuto: true, dailyLimit: 50 })).toEqual({ waAuto: true, waAutoSilent: false, dailyLimit: 50 });
+    expect(waAutoSettings(null)).toMatchObject({ waAuto: false, waAutoSilent: false, dailyLimit: 200, provider: "manual" });
+    expect(waAutoSettings({ waAuto: true, dailyLimit: 50 })).toMatchObject({ waAuto: true, waAutoSilent: false, dailyLimit: 50, provider: "openwa" });
     expect(waAutoSettings({ dailyLimit: 999999 }).dailyLimit).toBe(200);
     expect(waAutoSettings({ waAuto: "si" as never }).waAuto).toBe(false);
   });

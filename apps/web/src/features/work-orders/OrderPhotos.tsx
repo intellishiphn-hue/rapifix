@@ -1,10 +1,11 @@
 import { useRef, useState } from "react";
 import { toast } from "sonner";
-import { Camera, Eye, EyeOff, ImagePlus, Plus, Trash2 } from "lucide-react";
+import { Camera, Eye, EyeOff, ImagePlus, Trash2 } from "lucide-react";
 import { PHOTO_STAGE_LABELS, PHOTO_STAGES, RECEPTION_ANGLES, type OrderPhoto, type PhotoStage, type WorkOrder } from "@rapifix/shared";
 import { useAuth, useDisplayName } from "@/lib/auth/useAuth";
 import { errorMessage } from "@/lib/errors";
-import { formatDate } from "@/lib/format";
+import { formatDate, toDate } from "@/lib/format";
+import { PhotoSlot, PhotoSourceButtons, usePhotoPicker, type PhotoSource } from "@/components/common/PhotoPicker";
 import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
@@ -23,22 +24,27 @@ export function OrderPhotos({ order }: { order: WorkOrder }) {
   const [viewing, setViewing] = useState<OrderPhoto | null>(null);
   const [caption, setCaption] = useState("");
   const [deleting, setDeleting] = useState<OrderPhoto | null>(null);
-  const input = useRef<HTMLInputElement>(null);
   const target = useRef<Target>({ stage: "reception" });
 
   const assigned = role !== "technician" || (user && order.technicianIds.includes(user.uid));
   const canUpload = ["admin", "manager", "reception", "technician"].includes(role ?? "") && !!assigned;
+  // Orden entregada: administración, gerencia y recepción pueden agregar fotos después ("por si queremos subir alguna foto").
+  const lateAdd = order.status === "DELIVERED" && ["admin", "manager", "reception"].includes(role ?? "");
+  const canAdd = canUpload && (order.isOpen || lateAdd);
   const canDelete = role === "admin" || role === "manager";
+  const deliveredMs = toDate(order.deliveredAt)?.getTime() ?? null;
 
-  const pick = (t: Target) => {
+  const picker = usePhotoPicker((files) => void upload(files));
+  const pick = (t: Target, source: PhotoSource) => {
     target.current = t;
-    input.current?.click();
+    // Un ángulo de ingreso lleva una sola foto; las demás etapas aceptan varias de la galería.
+    picker.open(source, { multiple: !t.angle });
   };
 
-  const upload = async (files: FileList | null) => {
-    if (!files?.length || !user) return;
+  const upload = async (files: File[]) => {
+    if (!files.length || !user) return;
     const t = target.current;
-    const list = Array.from(files).slice(0, 12);
+    const list = files.slice(0, t.angle ? 1 : 12);
     try {
       for (let i = 0; i < list.length; i++) {
         const label = `${PHOTO_STAGE_LABELS[t.stage]}${t.angle ? ` · ${RECEPTION_ANGLES.find((a) => a.key === t.angle)?.label}` : ""}`;
@@ -50,7 +56,6 @@ export function OrderPhotos({ order }: { order: WorkOrder }) {
       toast.error(errorMessage(err));
     } finally {
       setBusy(null);
-      if (input.current) input.current.value = "";
     }
   };
 
@@ -91,7 +96,10 @@ export function OrderPhotos({ order }: { order: WorkOrder }) {
 
   return (
     <div className="space-y-7 p-5">
-      <input ref={input} type="file" accept="image/*" capture="environment" multiple hidden onChange={(e) => void upload(e.target.files)} />
+      {lateAdd && canAdd && (
+        <p className="rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-600">La orden ya se entregó. Puede agregar fotos: quedan con la fecha de hoy y el cliente las ve según "Mostrar al cliente", como siempre.</p>
+      )}
+      {picker.element}
       {busy && (
         <div className="sticky top-16 z-10 flex items-center gap-3 rounded-xl bg-ink-900 px-4 py-3 text-sm text-white shadow-lg">
           <Camera className="h-4 w-4 shrink-0" />
@@ -102,7 +110,7 @@ export function OrderPhotos({ order }: { order: WorkOrder }) {
 
       <section>
         <h3 className="mb-1 font-semibold">Fotos de ingreso</h3>
-        <p className="mb-3 text-sm text-slate-500">Toque cada recuadro para tomar la foto desde el celular.</p>
+        <p className="mb-3 text-sm text-slate-500">Toque cada recuadro para tomar la foto, o elija "Galería" para subir una que ya tiene en el celular.</p>
         {loading ? (
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">{RECEPTION_ANGLES.map((a) => <Skeleton key={a.key} className="aspect-[4/3]" />)}</div>
         ) : (
@@ -115,15 +123,7 @@ export function OrderPhotos({ order }: { order: WorkOrder }) {
                   <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent px-2 pb-1.5 pt-4 text-left text-xs font-semibold text-white">{a.label}</span>
                 </button>
               ) : (
-                <button
-                  key={a.key}
-                  disabled={!canUpload || !!busy}
-                  onClick={() => pick({ stage: "reception", angle: a.key })}
-                  className="flex aspect-[4/3] flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-slate-300 bg-white text-slate-500 transition hover:border-brand-400 hover:text-brand-700 disabled:opacity-50"
-                >
-                  <Camera className="h-6 w-6" />
-                  <span className="text-xs font-semibold">{a.label}</span>
-                </button>
+                <PhotoSlot key={a.key} label={a.label} disabled={!canUpload || !!busy} onPick={(source) => pick({ stage: "reception", angle: a.key }, source)} />
               );
             })}
           </div>
@@ -139,10 +139,10 @@ export function OrderPhotos({ order }: { order: WorkOrder }) {
         const photos = data.filter((p) => p.stage === stage);
         return (
           <section key={stage}>
-            <div className="mb-3 flex items-center justify-between">
-              <h3 className="font-semibold">{PHOTO_STAGE_LABELS[stage]} <span className="ml-1 text-sm font-normal text-slate-400">{photos.length}</span></h3>
-              {canUpload && order.isOpen && (
-                <Button size="sm" variant="secondary" icon={<Plus className="h-4 w-4" />} disabled={!!busy} onClick={() => pick({ stage })}>Agregar</Button>
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <h3 className="min-w-0 font-semibold">{PHOTO_STAGE_LABELS[stage]} <span className="ml-1 text-sm font-normal text-slate-400">{photos.length}</span></h3>
+              {canAdd && (
+                <PhotoSourceButtons className="shrink-0 flex-nowrap" primary="none" disabled={!!busy} cameraLabel="Foto" galleryLabel="Galería" onPick={(source) => pick({ stage }, source)} />
               )}
             </div>
             {photos.length ? (
@@ -161,7 +161,7 @@ export function OrderPhotos({ order }: { order: WorkOrder }) {
         onClose={() => setViewing(null)}
         size="xl"
         title={viewing ? `${PHOTO_STAGE_LABELS[viewing.stage]}${viewing.angle ? ` · ${RECEPTION_ANGLES.find((a) => a.key === viewing.angle)?.label ?? ""}` : ""}` : ""}
-        description={viewing ? `${viewing.byName} · ${formatDate(viewing.at, true)}` : ""}
+        description={viewing ? `${viewing.byName} · subida el ${formatDate(viewing.at, true)}${deliveredMs && (toDate(viewing.at)?.getTime() ?? 0) > deliveredMs ? " (después de la entrega)" : ""}` : ""}
         footer={
           viewing && (
             <>

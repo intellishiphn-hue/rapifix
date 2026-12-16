@@ -33,6 +33,8 @@ export function CarwashQueuePage() {
   const [detailId, setDetailId] = useState<string | null>(null);
   const [charge, setCharge] = useState<Wash | null>(null);
   const [whatsapp, setWhatsapp] = useState<Wash | null>(null);
+  /** se abrió solo al marcar Listo: si el aviso "Carwash listo" es automático, sale sin preguntar */
+  const [whatsappAuto, setWhatsappAuto] = useState(false);
   const [cancel, setCancel] = useState<Wash | null>(null);
   const [unpaid, setUnpaid] = useState<Wash | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -83,7 +85,10 @@ export function CarwashQueuePage() {
     const ok = await moveWash(w, to);
     setBusy(null);
     if (ok && (to === "ready" || to === "delivered")) offerExitPhotos(w);
-    if (ok && to === "ready" && w.phone) setWhatsapp({ ...w, status: "ready" });
+    if (ok && to === "ready" && w.phone) {
+      setWhatsappAuto(true);
+      setWhatsapp({ ...w, status: "ready" });
+    }
   };
 
   /** Aviso suave (no obligatorio) para tomar fotos de salida, solo si aún no tiene. */
@@ -143,7 +148,7 @@ export function CarwashQueuePage() {
                   onOpen={() => setDetailId(w.id)}
                   onAdvance={() => void advance(w)}
                   onCharge={can("carwash.charge") ? () => setCharge(w) : undefined}
-                  onWhatsApp={() => setWhatsapp(w)}
+                  onWhatsApp={() => { setWhatsappAuto(false); setWhatsapp(w); }}
                   proofPending={proofWashIds.has(w.id)}
                 />
               ))}
@@ -171,14 +176,14 @@ export function CarwashQueuePage() {
       {camera.element}
       <RegisterWashDialog open={register.open} wash={register.wash} onClose={() => setRegister({ open: false, wash: null })} />
       {charge && <ChargeDialog wash={queue.data.find((w) => w.id === charge.id) ?? charge} onClose={() => setCharge(null)} />}
-      <WhatsAppReadyDialog wash={whatsapp} onClose={() => setWhatsapp(null)} />
+      <WhatsAppReadyDialog wash={whatsapp} auto={whatsappAuto} onClose={() => setWhatsapp(null)} />
       <CancelWashDialog wash={cancel} onClose={(done) => { setCancel(null); if (done) setDetailId(null); }} />
       <WashDetailDialog
         wash={detail}
         onClose={() => setDetailId(null)}
         onCharge={(w) => setCharge(w)}
         onEdit={(w) => { setDetailId(null); setRegister({ open: true, wash: w }); }}
-        onWhatsApp={(w) => setWhatsapp(w)}
+        onWhatsApp={(w) => { setWhatsappAuto(false); setWhatsapp(w); }}
         onCancel={(w) => setCancel(w)}
       />
       <ConfirmDialog

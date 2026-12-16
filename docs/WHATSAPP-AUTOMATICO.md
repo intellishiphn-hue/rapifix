@@ -3,6 +3,11 @@
 Con esto los avisos a los clientes (orden recibida, cambio de estado, cotización, carro listo del
 carwash, link de pago, recordatorios) salen solos por WhatsApp, sin que nadie tenga que tocar "enviar".
 
+> **Alternativa en la nube, sin computadora encendida:** WaSender. Vea `docs/WHATSAPP-WASENDER.md`.
+> En Configuración → WhatsApp se elige el proveedor: Manual (wa.me), OpenWA (esta guía) o WaSender.
+> Aunque use OpenWA, el secreto `WASENDER_API_KEY` tiene que existir en el servidor para publicar las
+> funciones (puede tener un valor provisional; ver el paso 3 de esa guía).
+
 ## Cómo funciona, en simple
 
 1. En el panel de RAPIFIX alguien toca **Enviar**. El mensaje queda en una **cola**.
@@ -118,7 +123,7 @@ Aparece una clave larga que empieza con `owa_`. Es la **llave de administrador d
 ## Paso C. Generar la clave de conexión en RAPIFIX
 
 1. Entre a RAPIFIX con un usuario **administrador**.
-2. **Configuración → WhatsApp automático → Generar clave de conexión**.
+2. **Configuración → WhatsApp → Generar clave de conexión**.
 3. Copie la clave (empieza con `rfw_`). **Se muestra una sola vez.** Si la pierde no pasa nada: genere otra (la anterior deja de servir).
 
 ## Paso D. Instalar el programa de RAPIFIX (wa-worker)
@@ -173,11 +178,11 @@ Debe decir "WhatsApp conectado." y quedarse esperando. **Esa ventana tiene que q
 
 ### D5. Encender el envío en el panel
 
-En RAPIFIX → Configuración → WhatsApp automático:
+En RAPIFIX → Configuración → WhatsApp:
 
 - El estado debe decir **Conectado** y mostrar el número del taller.
-- Marque **Enviar mensajes automáticamente**.
-- **Enviar sin preguntar** (opcional): al cambiar el estado de una orden el aviso sale directo y solo aparece "Mensaje enviado a Juan". Recomendación: déjelo apagado las primeras semanas, para revisar cada mensaje antes de que salga.
+- En "Cómo salen los avisos" elija **OpenWA (computadora del taller)**.
+- **Avisos que salen solos** (opcional, uno por tipo: cotización lista, vehículo listo, otros cambios de estado, carwash listo, recordatorio de cita, seguimiento): el aviso sale directo y solo aparece "Mensaje enviado a Juan". Reemplaza al antiguo "Enviar sin preguntar" (si estaba encendido, los avisos de estado de la orden quedan encendidos). Recomendación: déjelos apagados las primeras semanas, para revisar cada mensaje antes de que salga.
 
 Pruebe con una orden de un cliente de confianza (o la suya): al abrir el mensaje, el botón verde ahora dice **Enviar** y debajo se ve *En cola → Enviado*.
 
@@ -207,7 +212,7 @@ En Mac corre sin ventana. Para ver qué está haciendo: `tail -f /tmp/rapifix-wa
 
 ## Paso F. Qué hacer si se desconecta
 
-Mire el estado en RAPIFIX → Configuración → WhatsApp automático. Mientras se arregla, **el taller sigue enviando a mano** como antes: no se pierde nada.
+Mire el estado en RAPIFIX → Configuración → WhatsApp. Mientras se arregla, **el taller sigue enviando a mano** como antes: no se pierde nada.
 
 | Lo que dice el panel | Qué pasó | Qué hacer |
 | --- | --- | --- |
@@ -222,7 +227,7 @@ Otras situaciones:
 
 - **Un mensaje quedó en "Falló"**: RAPIFIX → WhatsApp → En cola / fallidos. Ahí está el motivo. *Reintentar* lo vuelve a mandar. Si dice "Número sin WhatsApp", corrija el teléfono del cliente. Si dice "No se pudo confirmar si el mensaje salió", revise primero en el WhatsApp del taller si ya le llegó al cliente, para no mandarlo doble.
 - **El teléfono del taller debe conectarse a internet de vez en cuando.** WhatsApp cierra los dispositivos vinculados si el teléfono pasa unos 14 días sin conexión.
-- **WhatsApp pide volver a escanear seguido** o aparece un aviso de cuenta restringida: apague "Enviar mensajes automáticamente" en Configuración y siga a mano unos días. No insista.
+- **WhatsApp pide volver a escanear seguido** o aparece un aviso de cuenta restringida: elija **Manual (wa.me)** en Configuración → WhatsApp y siga a mano unos días. No insista.
 - **Cambió de computadora**: repita los pasos A a E en la nueva y, en la vieja, cierre el programa. No deje dos computadoras con el programa encendido al mismo tiempo.
 
 ## Paso G. Cómo cuidar el número
@@ -239,13 +244,13 @@ Otras situaciones:
 
 ## Si se filtró una clave
 
-- **Clave de conexión (`rfw_`)**: RAPIFIX → Configuración → WhatsApp automático → **Generar una clave nueva** (la anterior deja de servir en menos de un minuto). Póngala en `.env` y reinicie el programa.
+- **Clave de conexión (`rfw_`)**: RAPIFIX → Configuración → WhatsApp → **Generar una clave nueva** (la anterior deja de servir en menos de un minuto). Póngala en `.env` y reinicie el programa.
 - **API key de OpenWA (`owa_`)**: en http://localhost:2785 → API Keys, revoque esa clave y cree otra. Póngala en `.env`.
 - **Alguien escaneó o fotografió el QR**: en el teléfono, WhatsApp → Dispositivos vinculados, cierre los dispositivos que no reconozca.
 
 ## Para quien da mantenimiento (técnico)
 
-- Cola: `tenants/{tid}/waOutbox`. Estado del worker: `tenants/{tid}/waStatus/current`. Contador diario: `waStatus/counter`. Interruptores: `tenants/{tid}/settings/whatsapp` (`waAuto`, `waAutoSilent`, `dailyLimit`). Hash de la clave: `tenants/{tid}/private/whatsapp` y `waWorkerTokens/{hash}` (sin lectura desde el panel).
+- Cola: `tenants/{tid}/waOutbox`. Estado del worker: `tenants/{tid}/waStatus/current`. Contador diario: `waStatus/counter`. Interruptores: `tenants/{tid}/settings/whatsapp` (`provider`, `waAuto`, `autoEvents`, `dailyLimit`; `waAutoSilent` solo por compatibilidad). Hash de la clave: `tenants/{tid}/private/whatsapp` y `waWorkerTokens/{hash}` (sin lectura desde el panel).
 - Functions: `queueWhatsApp`, `retryWhatsApp`, `cancelWhatsApp`, `createWaWorkerToken`, `revokeWaWorkerToken` (callables) y `waWorker` (HTTP; **necesita acceso público en Cloud Run**, igual que `rokiWebhook`: la llama el worker sin sesión de Firebase y se protege con la clave).
 - Rutas de OpenWA que usa el worker: `GET /api/sessions?name=`, `GET /api/sessions/{sessionId}`, `POST /api/sessions/{sessionId}/messages/send-text` con encabezado `X-API-Key`.
 - Lógica pura y pruebas: `packages/shared/src/waAuto.ts`.

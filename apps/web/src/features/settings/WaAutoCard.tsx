@@ -19,7 +19,7 @@ import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Dialog } from "@/components/ui/Dialog";
 import { Input } from "@/components/ui/Field";
 import {
-  createWaWorkerToken, revokeWaWorkerToken, saveWaAutoSettings, useOutbox, useWaAuto, WA_DOC_URL, WASENDER_DOC_URL, wasenderAdmin,
+  createWaWorkerToken, revokeWaWorkerToken, saveWaAutoSettings, useOutbox, useWaAuto, WA_DOC_URL, wasenderAdmin,
 } from "@/features/whatsapp/auto";
 
 const TONE: Record<WaAvailability, "green" | "gray" | "amber" | "red"> = {
@@ -105,8 +105,8 @@ export function WaAutoCard({ isAdmin }: { isAdmin: boolean }) {
     setChecking(true);
     try {
       const r = await wasenderAdmin({ action: "status" });
-      if (r.state === "connected") toast.success("WaSender conectado");
-      else toast.error(r.state ? WASENDER_STATE_LABELS[r.state] : "No se pudo consultar WaSender");
+      if (r.state === "connected") toast.success("Mensaje automático conectado");
+      else toast.error(r.state ? WASENDER_STATE_LABELS[r.state] : "No se pudo consultar el mensaje automático");
     } catch (err) {
       toast.error(errorMessage(err));
     } finally {
@@ -172,10 +172,7 @@ export function WaAutoCard({ isAdmin }: { isAdmin: boolean }) {
                     </div>
                   </>
                 ) : <p className="text-xs text-slate-500">Solo el administrador puede probar la conexión.</p>}
-                <p className="text-xs text-slate-500">La clave de WaSender vive solo en el servidor (Secret Manager). Nunca se escribe en el panel.</p>
-                <a href={WASENDER_DOC_URL} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-semibold text-brand-700 hover:underline">
-                  Cómo conectar WaSender paso a paso <ExternalLink className="h-3 w-3" />
-                </a>
+                <p className="text-xs text-slate-500">La clave del servicio vive solo en el servidor. Nunca se escribe en el panel.</p>
               </div>
             )}
 
@@ -241,7 +238,7 @@ export function WaAutoCard({ isAdmin }: { isAdmin: boolean }) {
                   )}
                 </div>
                 <p className="text-xs text-slate-500">{settings.provider === "wasender"
-                  ? "Entre un mensaje y otro hay una pausa de 6 a 10 segundos. Si WaSender falla, se reintenta hasta 3 veces. Si no está disponible, el panel vuelve al envío manual."
+                  ? "Entre un mensaje y otro hay una pausa de 6 a 10 segundos. Si un envío falla, se reintenta hasta 3 veces. Si no está disponible, el panel vuelve al envío manual."
                   : "Solo se envía de 7:00 a.m. a 8:00 p.m. Si la computadora está apagada o WhatsApp se desconecta, el panel vuelve solo al envío manual."}</p>
               </>
             )}

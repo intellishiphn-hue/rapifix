@@ -209,12 +209,12 @@ function apiMessage(body: Record<string, unknown> | null): string {
 /** Texto en español sencillo para el panel. Nunca incluye la clave. */
 export function wasenderErrorText(httpStatus: number | null, message = ""): string {
   const extra = message ? ` (${message})` : "";
-  if (httpStatus === null) return "No se pudo conectar con WaSender. Se reintenta solo.";
-  if (httpStatus === 401 || httpStatus === 403) return `WaSender rechazó la clave. Revise la sesión en WaSender y el secreto WASENDER_API_KEY${extra}.`;
-  if (httpStatus === 429) return "WaSender pidió esperar por exceso de mensajes. Se reintenta solo.";
-  if (httpStatus >= 500) return `WaSender tuvo un error (${httpStatus}). Se reintenta solo.`;
-  if (httpStatus === 404) return `WaSender no encontró la sesión o el número${extra}.`;
-  return `WaSender no aceptó el mensaje${extra || " (revise el número del cliente)"}.`;
+  if (httpStatus === null) return "No se pudo conectar con el servicio de mensajes. Se reintenta solo.";
+  if (httpStatus === 401 || httpStatus === 403) return `El servicio de mensajes rechazó la clave. Revise la conexión del WhatsApp del taller${extra}.`;
+  if (httpStatus === 429) return "El servicio pidió esperar por exceso de mensajes. Se reintenta solo.";
+  if (httpStatus >= 500) return `El servicio de mensajes tuvo un error (${httpStatus}). Se reintenta solo.`;
+  if (httpStatus === 404) return `No se encontró la conexión o el número${extra}.`;
+  return `El mensaje no fue aceptado${extra || " (revise el número del cliente)"}.`;
 }
 
 async function call(fetchImpl: FetchLike, url: string, init: Parameters<FetchLike>[1], timeoutMs: number) {
@@ -272,10 +272,10 @@ export function wasenderSessionState(raw: string | null | undefined): WaSenderSe
 
 export const WASENDER_STATE_LABELS: Record<WaSenderSessionState, string> = {
   connected: "Conectado",
-  connecting: "WhatsApp se está conectando en WaSender",
-  disconnected: "Sesión de WaSender desconectada: escanee el QR en wasenderapi.com",
-  bad_key: "WaSender rechazó la clave: revise el secreto WASENDER_API_KEY",
-  error: "No se pudo consultar WaSender",
+  connecting: "El WhatsApp del taller se está conectando",
+  disconnected: "WhatsApp del taller desconectado: vuelva a vincularlo",
+  bad_key: "El servicio rechazó la clave: revise la configuración",
+  error: "No se pudo consultar el mensaje automático",
 };
 
 /** GET /api/status: estado de la sesión. Nunca devuelve la clave. */

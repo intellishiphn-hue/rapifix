@@ -172,7 +172,7 @@ export function WhatsAppComposer({
         {!phone
           ? <>No hay un número de WhatsApp para {name}.</>
           : cloud
-            ? <>Un clic y sale por WaSender a {name} al <span className="tabular whitespace-nowrap font-medium text-slate-700">{formatPhoneIntl(phone)}</span> desde el número del taller.</>
+            ? <>Un clic y sale automáticamente a {name} al <span className="tabular whitespace-nowrap font-medium text-slate-700">{formatPhoneIntl(phone)}</span> desde el número del taller.</>
           : autoReady
             ? <>Se envía solo a {name} al <span className="tabular whitespace-nowrap font-medium text-slate-700">{formatPhoneIntl(phone)}</span> desde el número del taller.</>
             : <>Se abre WhatsApp con el mensaje listo para {name} al <span className="tabular whitespace-nowrap font-medium text-slate-700">{formatPhoneIntl(phone)}</span>. Solo toque enviar.</>}

@@ -265,7 +265,7 @@ export function WhatsAppPage() {
         {!settings.waAuto ? (
           <p>Los mensajes se envían a mano: el sistema abre WhatsApp con el texto listo y la persona toca enviar. El envío automático se elige en Configuración → WhatsApp.</p>
         ) : availability === "ready" && settings.provider === "wasender" ? (
-          <p>WhatsApp por <b className="text-emerald-700">WaSender (en la nube)</b>: los mensajes salen con un clic, con una pausa de 6 a 10 segundos entre uno y otro.</p>
+          <p>WhatsApp con <b className="text-emerald-700">mensaje automático</b>: los mensajes salen con un clic, con una pausa de 6 a 10 segundos entre uno y otro.</p>
         ) : availability === "ready" ? (
           <p>WhatsApp automático <b className="text-emerald-700">conectado</b>: los mensajes salen solos desde la computadora del taller, de 7:00 a.m. a 8:00 p.m.</p>
         ) : (

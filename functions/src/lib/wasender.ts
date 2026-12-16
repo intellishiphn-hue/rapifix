@@ -60,7 +60,7 @@ async function nextEligible(tid: string, nowMs: number, settings: WaAutoSettings
     const cur = await tx.get(waOutboxRef(tid, r.id));
     const d = cur.data() as Row | undefined;
     if (!d || !waPending(d, nowMs) || !waExpired(d, nowMs)) return;
-    const error = "Venció sin enviarse (fuera de horario o WaSender no respondió a tiempo)";
+    const error = "Venció sin enviarse (fuera de horario o el servicio no respondió a tiempo)";
     tx.update(cur.ref, { status: "cancelled", error, leaseUntil: null });
     mirrorStatus(tx, tid, r.id, "cancelled", error);
   })));

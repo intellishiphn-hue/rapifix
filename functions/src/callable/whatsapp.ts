@@ -34,7 +34,7 @@ export const queueWhatsApp = onCall({ region: REGION, secrets: [WASENDER_API_KEY
   if (!settings.waAuto) throw new HttpsError("failed-precondition", "El WhatsApp automático está apagado. Use el envío manual.");
   const cloud = settings.provider === "wasender";
   if (cloud && !wasenderKey()) {
-    throw new HttpsError("failed-precondition", "WaSender no está configurado en el servidor (falta la clave). Use el envío manual.");
+    throw new HttpsError("failed-precondition", "El mensaje automático no está configurado en el servidor (falta la clave). Use el envío manual.");
   }
   const hold = input.hold === true;
   if (!cloud && !hold) {

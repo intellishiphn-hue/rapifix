@@ -60,7 +60,7 @@ export const wasenderAdmin = onCall({ region: REGION, secrets: [WASENDER_API_KEY
   const caller = requireRole(request, ["admin"]);
   const input = parseInput(adminSchema, request.data);
   const key = wasenderKey();
-  if (!key) throw new HttpsError("failed-precondition", "Falta guardar la clave de WaSender en el servidor (secreto WASENDER_API_KEY). Vea docs/WHATSAPP-WASENDER.md.");
+  if (!key) throw new HttpsError("failed-precondition", "Falta guardar la clave del mensaje automático en el servidor.");
   if (input.action === "status") {
     await rateLimit("wasenderStatus", [caller.uid], 20, 600);
     const r = await checkWaSenderStatus(caller.tid, key);
@@ -72,7 +72,7 @@ export const wasenderAdmin = onCall({ region: REGION, secrets: [WASENDER_API_KEY
   const settings = await loadWaSettings(caller.tid);
   const name = await actorName(caller.uid, caller.email);
   const general = (await db.doc(`${col.settings(caller.tid)}/general`).get()).get("name") || "RAPIFIX";
-  const body = `Mensaje de prueba de ${general}. Si le llegó, el envío por WaSender funciona. (${new Intl.DateTimeFormat("es-HN", { timeZone: "America/Tegucigalpa", dateStyle: "medium", timeStyle: "short" }).format(Date.now())})`;
+  const body = `Mensaje de prueba de ${general}. Si le llegó, el mensaje automático funciona. (${new Intl.DateTimeFormat("es-HN", { timeZone: "America/Tegucigalpa", dateStyle: "medium", timeStyle: "short" }).format(Date.now())})`;
   const q = await enqueueOutbox(caller.tid, { ...settings, provider: "wasender" }, {
     to, name: "Prueba", body, context: "prueba", createdBy: caller.uid, createdByName: name,
   });

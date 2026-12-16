@@ -46,7 +46,7 @@ export function WaLog({ rows, empty = "Todavía no hay mensajes." }: { rows: WaL
           </div>
           <div className="mt-0.5 flex flex-wrap gap-x-2 text-xs text-slate-500">
             <span>{m.context}</span>
-            {m.provider === "wasender" && <span>· WaSender</span>}
+            {m.provider === "wasender" && <span>· Automático</span>}
             {m.status === "queued" && m.scheduledFor && <span>· sale {formatDate(m.scheduledFor, true)}</span>}
           </div>
           <p className="mt-0.5 line-clamp-1 text-xs text-slate-600">{m.body.replace(/\n+/g, " ")}</p>

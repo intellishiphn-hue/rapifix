@@ -96,7 +96,7 @@ export type WaProvider = (typeof WA_PROVIDERS)[number];
 export const WA_PROVIDER_LABELS: Record<WaProvider, string> = {
   manual: "Manual (wa.me)",
   openwa: "OpenWA (computadora del taller)",
-  wasender: "WaSender (en la nube)",
+  wasender: "Mensaje automático (en la nube)",
 };
 
 /**
@@ -247,8 +247,8 @@ export const WA_AVAILABILITY_LABELS: Record<WaAvailability, string> = {
   unlinked: "WhatsApp desvinculado: escanee el QR en la computadora del taller",
   starting: "WhatsApp se está conectando",
   gateway_down: "OpenWA no responde en la computadora del taller",
-  cloud_unlinked: "WaSender desconectado: escanee el QR en wasenderapi.com",
-  cloud_key: "WaSender rechazó la clave (revise el secreto WASENDER_API_KEY)",
+  cloud_unlinked: "Mensaje automático desconectado: vuelva a vincular el WhatsApp del taller",
+  cloud_key: "El servicio de mensajes rechazó la clave (revise la configuración)",
 };
 
 /** WhatsApp identifica el chat como <dígitos>@c.us */
